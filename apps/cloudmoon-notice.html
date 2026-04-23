@@ -1,0 +1,181 @@
+<html>
+<head>
+      <script>
+        function setCookie(name, value, days) {
+            const d = new Date();
+            d.setTime(d.getTime() + days * 24 * 60 * 60 * 1000);
+            document.cookie = name + "=" + value + "; expires=" + d.toUTCString() + "; path=/; SameSite=Lax";
+        }
+
+        function getCookie(name) {
+            const match = document.cookie.match(new RegExp("(^| )" + name + "=([^;]+)"));
+            return match ? match[2] : null;
+        }
+
+        function generateID() {
+            return String(100000 + Math.floor(Math.random() * 900000));
+        }
+
+        function loadCronitor() {
+            const s = document.createElement('script');
+            s.async = true;
+            s.src = "https://rum.cronitor.io/script.js";
+            document.head.appendChild(s);
+
+            window.cronitor = window.cronitor || function() {
+                (window.cronitor.q = window.cronitor.q || []).push(arguments);
+            };
+
+            cronitor('config', { clientKey: 'c983eb319c32e403949792590d38aae0' });
+        }
+
+        function setupUserIDAndBanCheck() {
+            let userID = getCookie("userID");
+            if (!userID) {
+                userID = generateID();
+                setCookie("userID", userID, 365);
+            }
+
+            const currentPath = window.location.pathname;
+            const desiredPath = "/" + userID + "/";
+            const banFile = "/banned/" + userID + ".html";
+
+            fetch(banFile, { method: "HEAD", cache: "no-store" })
+                .then(response => {
+                    if (response.ok) {
+                        window.location.replace(banFile);
+                        return;
+                    }
+                    if (currentPath !== desiredPath) {
+                        history.replaceState(null, "", desiredPath + window.location.search + window.location.hash);
+                    }
+                    loadCronitor();
+                    cronitor('ping', {
+                        monitor: 'user-id-' + userID,
+                        message: 'User ID: ' + userID,
+                        url: desiredPath
+                    });
+                })
+                .catch(() => {
+                    if (currentPath !== desiredPath) {
+                        history.replaceState(null, "", desiredPath + window.location.search + window.location.hash);
+                    }
+                    loadCronitor();
+                    cronitor('ping', {
+                        monitor: 'user-id-' + userID,
+                        message: 'User ID: ' + userID,
+                        url: desiredPath
+                    });
+                });
+        }
+
+        if (document.readyState === 'complete') {
+            setupUserIDAndBanCheck();
+        } else {
+            window.addEventListener('load', setupUserIDAndBanCheck);
+        }
+    </script>
+  <script src="/login-full-directory.js"></script>
+  <script src="/iframe.js"></script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Verification Required</title>
+  <link rel="icon" href="https://vexacloud.github.io/images/favicon.png">
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background-color: #0d1b2a;
+      color: #ffffff;
+      font-family: -apple-system, BlinkMacOSystemFont, 'Segoe UI', Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 20px;
+      box-sizing: border-box;
+    }
+    .container {
+      max-width: 600px;
+    }
+    h1 {
+      margin-bottom: 1.5rem;
+      font-size: 1.8rem;
+    }
+    p {
+      font-size: 1.1rem;
+      line-height: 1.6;
+      margin-bottom: 2.5rem;
+    }
+    #okButton {
+      background-color: #4CAF50;
+      color: white;
+      border: none;
+      padding: 14px 32px;
+      font-size: 1.1rem;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.2s;
+      min-width: 180px;
+    }
+    #okButton:hover:not(:disabled) {
+      background-color: #45a049;
+      transform: translateY(-1px);
+    }
+    #okButton:disabled {
+      background-color: #2e7d32;
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+    .countdown {
+      font-size: 1.3rem;
+      margin-bottom: 1.5rem;
+      min-height: 1.8rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Info</h1>
+   
+    <div class="countdown" id="countdown">Please wait 2 seconds...</div>
+   
+    <p id="warningText">
+      This software requires login! You must make an account on a personal device with a personal Google account (not the school's)! You must register at https://web.cloudmoonapp.com, not at this website! Then you must hover over the profile button in the top right and create a password so you can log in without Google at school!
+    </p>
+    <button id="okButton" disabled>OK</button>
+  </div>
+
+  <script>
+    const button = document.getElementById('okButton');
+    const countdownElement = document.getElementById('countdown');
+   
+    let secondsLeft = 2;
+    const timer = setInterval(() => {
+      secondsLeft--;
+     
+      if (secondsLeft <= 0) {
+        clearInterval(timer);
+        button.disabled = false;
+        countdownElement.textContent = "You may now continue";
+      } else {
+        countdownElement.textContent = `Please wait ${secondsLeft} second${secondsLeft !== 1 ? 's' : ''}...`;
+      }
+    }, 1000);
+
+    button.addEventListener('click', () => {
+      document.cookie = 
+        "success=true;" +
+        " path=/;" +
+        " max-age=86400;" +     
+        " SameSite=Lax";
+
+      console.log("Cookie success");
+
+      window.location.href = "/apps/cloudmoon.html";
+    });
+  </script>
+</body>
+</html>
