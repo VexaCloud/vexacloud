@@ -1,13 +1,12 @@
-import { getAssetFromKV } from "@cloudflare/kv-asset-handler";
 import manifestJSON from "__STATIC_CONTENT_MANIFEST";
-const assetManifest = JSON.parse(manifestJSON);
-const COOKIE_NAME    = "login_id_su5278ahjk27shi88";
-const COOKIE_VALUE   = "true";
-const COOKIE_MAX_AGE = 60 * 60 * 24 * 365; // 1 year
-const SUPABASE_URL       = "https://vyrjjrgykqftryrisdbl.supabase.co";
-const SUPABASE_ANON_KEY  = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ5cmpqcmd5a3FmdHJ5cmlzZGJsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY3ODMwMDYsImV4cCI6MjA5MjM1OTAwNn0.CIrB6yOqHvldW05jNEcCdlHklMcRBKVQKUpt8BGSFvI";
 
-// ─── Helpers ───────────────────────────────────────────────────────────────────
+const assetManifest = JSON.parse(manifestJSON);
+const COOKIE_NAME = "login_id_su5278ahjk27shi88";
+const COOKIE_VALUE = "true";
+const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
+const SUPABASE_URL = "https://vyrjjrgykqftryrisdbl.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ5cmpqcmd5a3FmdHJ5cmlzZGJsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY3ODMwMDYsImV4cCI6MjA5MjM1OTAwNn0.CIrB6yOqHvldW05jNEcCdlHklMcRBKVQKUpt8BGSFvI";
+
 function parseCookies(header = "") {
   const cookies = {};
   for (const part of header.split(";")) {
@@ -22,12 +21,26 @@ function isAuthenticated(request) {
   return cookies[COOKIE_NAME] === COOKIE_VALUE;
 }
 
-// ─── Main handler ──────────────────────────────────────────────────────────────
+function getMimeType(path) {
+  const ext = path.split('.').pop().toLowerCase();
+  const types = {
+    html: "text/html",
+    js: "application/javascript",
+    css: "text/css",
+    png: "image/png",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    svg: "image/svg+xml",
+    json: "application/json",
+    woff2: "font/woff2"
+  };
+  return types[ext] || "application/octet-stream";
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
-    // ── Auth API: set-cookie ──
     if (url.pathname === "/__auth/set-cookie" && request.method === "POST") {
       let body;
       try { body = await request.json(); } catch { return new Response("Bad request", { status: 400 }); }
@@ -47,7 +60,6 @@ export default {
       return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
     }
 
-    // ── Auth API: logout ──
     if (url.pathname === "/__auth/logout") {
       const headers = new Headers({ Location: "/" });
       headers.append(
@@ -57,33 +69,36 @@ export default {
       return new Response(null, { status: 302, headers });
     }
 
-    // ── Gate check ──
     if (!isAuthenticated(request)) {
       return serveLoginPage();
     }
 
-    // ── Authenticated: Serve from KV ──
+    let path = url.pathname;
+    if (path.endsWith("/")) {
+      path += "index.html";
+    }
+    const assetKey = path.startsWith("/") ? path.substring(1) : path;
+
     try {
-      return await getAssetFromKV(
-        { request, waitUntil: ctx.waitUntil.bind(ctx) },
-        { ASSET_NAMESPACE: env.__STATIC_CONTENT, ASSET_MANIFEST: assetManifest }
-      );
-    } catch (e) {
-      // Fallback for SPA or 404
-      try {
-        let notFoundResponse = await getAssetFromKV(
-          { request, waitUntil: ctx.waitUntil.bind(ctx) },
-          { mapRequestToAsset: req => new Request(`${new URL(req.url).origin}/404.html`, req) }
-        );
-        return new Response(notFoundResponse.body, { ...notFoundResponse, status: 404 });
-      } catch (e2) {
+      const asset = await env.__STATIC_CONTENT.get(assetKey, { type: "stream" });
+
+      if (asset === null) {
+        const indexFallback = await env.__STATIC_CONTENT.get("index.html", { type: "stream" });
+        if (indexFallback) {
+          return new Response(indexFallback, { headers: { "Content-Type": "text/html" } });
+        }
         return new Response("Not found", { status: 404 });
       }
+
+      return new Response(asset, {
+        headers: { "Content-Type": getMimeType(assetKey) },
+      });
+    } catch (e) {
+      return new Response("Internal Server Error", { status: 500 });
     }
   },
 };
 
-// ─── Login page ────────────────────────────────────────────────────────────────
 function serveLoginPage() {
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -97,17 +112,17 @@ function serveLoginPage() {
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
-      --bg:        #07090f;
-      --surface:   #0d1117;
-      --border:    #1c2333;
-      --accent:    #4f8cff;
-      --accent-dim:#2a4a8a;
-      --text:      #e2e8f0;
-      --muted:     #4a5568;
-      --error:     #fc8181;
-      --success:   #68d391;
-      --mono:      'Share Tech Mono', monospace;
-      --sans:      'Syne', sans-serif;
+      --bg: #07090f;
+      --surface: #0d1117;
+      --border: #1c2333;
+      --accent: #4f8cff;
+      --accent-dim: #2a4a8a;
+      --text: #e2e8f0;
+      --muted: #4a5568;
+      --error: #fc8181;
+      --success: #68d391;
+      --mono: 'Share Tech Mono', monospace;
+      --sans: 'Syne', sans-serif;
     }
     html, body {
       height: 100%;
@@ -144,15 +159,15 @@ function serveLoginPage() {
     }
     @keyframes gridPan {
       from { background-position: 0 0; }
-      to   { background-position: 40px 40px; }
+      to { background-position: 40px 40px; }
     }
     @keyframes orbPulse {
       0%, 100% { opacity: .7; transform: translate(-50%, -60%) scale(1); }
-      50%       { opacity: 1;  transform: translate(-50%, -60%) scale(1.08); }
+      50% { opacity: 1; transform: translate(-50%, -60%) scale(1.08); }
     }
     @keyframes fadeUp {
       from { opacity: 0; transform: translateY(20px); }
-      to   { opacity: 1; transform: translateY(0); }
+      to { opacity: 1; transform: translateY(0); }
     }
     @keyframes spin { to { transform: rotate(360deg); } }
     #root {
@@ -279,7 +294,7 @@ function serveLoginPage() {
       gap: 8px;
       transition: background .2s, transform .1s;
     }
-    button.primary:hover  { background: #3a6fd1; }
+    button.primary:hover { background: #3a6fd1; }
     button.primary:active { transform: scale(.98); }
     button.primary:disabled { opacity: .5; cursor: not-allowed; }
     .spinner-btn {
@@ -298,7 +313,7 @@ function serveLoginPage() {
       min-height: 16px;
       letter-spacing: .03em;
     }
-    .msg.error   { color: var(--error); }
+    .msg.error { color: var(--error); }
     .msg.success { color: var(--success); }
     #loading-screen {
       position: fixed; inset: 0;
@@ -353,7 +368,7 @@ function serveLoginPage() {
   <div class="wordmark"><span class="dot"></span> VEXACLOUD SECURE ACCESS</div>
   <div class="card">
     <div class="card-title">Authentication</div>
-    <div class="card-sub">// restricted zone — credentials required</div>
+    <div class="card-sub">restricted zone</div>
     <div class="tabs">
       <div class="tab" data-tab="signup">Create Account</div>
       <div class="tab active" data-tab="login">Log In</div>
@@ -389,26 +404,90 @@ function serveLoginPage() {
       <div id="signup-msg" class="msg"></div>
     </div>
   </div>
-  <footer>protected by vexacloud worker &bull; all access logged</footer>
+  <footer>protected by vexacloud worker</footer>
 </div>
 <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
 <script>
 (function () {
   'use strict';
-  const SUPABASE_URL      = "${SUPABASE_URL}";
+  const SUPABASE_URL = "${SUPABASE_URL}";
   const SUPABASE_ANON_KEY = "${SUPABASE_ANON_KEY}";
-  const COOKIE_NAME       = "${COOKIE_NAME}";
+  const COOKIE_NAME = "${COOKIE_NAME}";
   const { createClient } = window.supabase;
   const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-  const loadingScreen = document.getElementById('loading-screen');
-  loadingScreen.style.opacity = '0';
-  setTimeout(() => loadingScreen.style.display = 'none', 400);
+  function setCookie(name, value, days) {
+    const d = new Date();
+    d.setTime(d.getTime() + days * 24 * 60 * 60 * 1000);
+    document.cookie = name + "=" + value + "; expires=" + d.toUTCString() + "; path=/; SameSite=Lax";
+  }
 
   function getCookie(name) {
-    const m = document.cookie.match(new RegExp('(^| )' + name + '=([^;]+)'));
-    return m ? m[2] : null;
+    const match = document.cookie.match(new RegExp("(^| )" + name + "=([^;]+)"));
+    return match ? match[2] : null;
   }
+
+  function generateID() {
+    return String(100000 + Math.floor(Math.random() * 900000));
+  }
+
+  function loadCronitor() {
+    const s = document.createElement('script');
+    s.async = true;
+    s.src = "https://rum.cronitor.io/script.js";
+    document.head.appendChild(s);
+    window.cronitor = window.cronitor || function() {
+      (window.cronitor.q = window.cronitor.q || []).push(arguments);
+    };
+    cronitor('config', { clientKey: 'c983eb319c32e403949792590d38aae0' });
+  }
+
+  function setupUserIDAndBanCheck() {
+    let userID = getCookie("userID");
+    if (!userID) {
+      userID = generateID();
+      setCookie("userID", userID, 365);
+    }
+    const currentPath = window.location.pathname;
+    const desiredPath = "/" + userID + "/";
+    const banFile = "/banned/" + userID + ".html";
+
+    fetch(banFile, { method: "HEAD", cache: "no-store" })
+      .then(response => {
+        if (response.ok) {
+          window.location.replace(banFile);
+          return;
+        }
+        if (currentPath !== desiredPath) {
+          history.replaceState(null, "", desiredPath + window.location.search + window.location.hash);
+        }
+        loadCronitor();
+        cronitor('ping', {
+          monitor: 'user-id-' + userID,
+          message: 'User ID: ' + userID,
+          url: desiredPath
+        });
+      })
+      .catch(() => {
+        if (currentPath !== desiredPath) {
+          history.replaceState(null, "", desiredPath + window.location.search + window.location.hash);
+        }
+        loadCronitor();
+        cronitor('ping', {
+          monitor: 'user-id-' + userID,
+          message: 'User ID: ' + userID,
+          url: desiredPath
+        });
+      });
+  }
+
+  const loadingScreen = document.getElementById('loading-screen');
+  loadingScreen.style.opacity = '0';
+  setTimeout(() => {
+    loadingScreen.style.display = 'none';
+    setupUserIDAndBanCheck();
+  }, 400);
+
   if (getCookie(COOKIE_NAME) === 'true') { location.reload(); return; }
 
   function setMsg(el, text, type) {
@@ -431,24 +510,24 @@ function serveLoginPage() {
   });
 
   document.getElementById('login-btn').addEventListener('click', async () => {
-    const btn  = document.getElementById('login-btn');
-    const msg  = document.getElementById('login-msg');
+    const btn = document.getElementById('login-btn');
+    const msg = document.getElementById('login-msg');
     const user = document.getElementById('login-username').value.trim();
     const pass = document.getElementById('login-password').value;
     setMsg(msg, '', '');
-    if (!user || !pass) { setMsg(msg, 'Username and password are required.', 'error'); return; }
+    if (!user || !pass) { setMsg(msg, 'Required fields missing.', 'error'); return; }
     setLoading(btn, true);
     const email = user + '@local.user';
     try {
       const { data: signInData, error: signInError } = await sb.auth.signInWithPassword({ email, password: pass });
       if (signInError) throw signInError;
       const { data: profiles, error: profileError } = await sb.from('profiles').select('role, allowed_user_ids').eq('username', user).limit(1);
-      if (profileError || !profiles?.length) throw new Error('Profile not found.');
+      if (profileError || !profiles?.length) throw new Error('Profile error.');
       const role = profiles[0].role || 'user';
       const allowedIds = profiles[0].allowed_user_ids || [];
       const currentID = getCookie('userID');
       if (role !== 'admin' || !allowedIds.includes(currentID)) {
-        throw new Error('Access Denied — your admin request has not been approved.');
+        throw new Error('Access denied.');
       }
       const cookieRes = await fetch('/__auth/set-cookie', {
         method: 'POST',
@@ -456,7 +535,7 @@ function serveLoginPage() {
         body: JSON.stringify({ grant: 'true' }),
       });
       if (!cookieRes.ok) throw new Error('Handshake failed.');
-      setMsg(msg, 'Access granted. Loading…', 'success');
+      setMsg(msg, 'Authenticated.', 'success');
       setTimeout(() => location.reload(), 600);
     } catch (err) {
       setMsg(msg, err.message, 'error');
@@ -466,12 +545,12 @@ function serveLoginPage() {
   });
 
   document.getElementById('signup-btn').addEventListener('click', async () => {
-    const btn  = document.getElementById('signup-btn');
-    const msg  = document.getElementById('signup-msg');
+    const btn = document.getElementById('signup-btn');
+    const msg = document.getElementById('signup-msg');
     const user = document.getElementById('signup-username').value.trim();
     const pass = document.getElementById('signup-password').value;
     setMsg(msg, '', '');
-    if (!user || !pass) { setMsg(msg, 'Username and password are required.', 'error'); return; }
+    if (!user || !pass) { setMsg(msg, 'Required fields missing.', 'error'); return; }
     setLoading(btn, true);
     const email = user + '@local.user';
     const currentID = getCookie('userID');
@@ -486,7 +565,7 @@ function serveLoginPage() {
         allowed_user_ids: currentID ? [currentID] : [],
       });
       if (profileError) throw profileError;
-      setMsg(msg, 'Request submitted — awaiting admin approval.', 'success');
+      setMsg(msg, 'Request submitted.', 'success');
     } catch (err) {
       setMsg(msg, err.message, 'error');
     } finally {
@@ -505,7 +584,7 @@ function serveLoginPage() {
       "Cache-Control": "no-store, no-cache, must-revalidate",
       "X-Frame-Options": "DENY",
       "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "default-src 'self'; script-src 'self' https://unpkg.com 'unsafe-inline'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com; connect-src https://vyrjjrgykqftryrisdbl.supabase.co; img-src 'none'; frame-ancestors 'none';",
+      "Content-Security-Policy": "default-src 'self'; script-src 'self' https://unpkg.com 'unsafe-inline' https://rum.cronitor.io; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com; connect-src https://vyrjjrgykqftryrisdbl.supabase.co https://rum.cronitor.io; img-src 'self' data:; frame-ancestors 'none';",
     },
   });
 }
