@@ -106,305 +106,126 @@ function serveLoginPage() {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>VexaCloud | Secure Access</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Syne:wght@400;700;800&display=swap" rel="stylesheet" />
   <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    :root {
-      --bg: #07090f;
-      --surface: #0d1117;
-      --border: #1c2333;
-      --accent: #4f8cff;
-      --accent-dim: #2a4a8a;
-      --text: #e2e8f0;
-      --muted: #4a5568;
-      --error: #fc8181;
-      --success: #68d391;
-      --mono: 'Share Tech Mono', monospace;
-      --sans: 'Syne', sans-serif;
-    }
-    html, body {
+    #auth-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
       height: 100%;
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--sans);
-      overflow: hidden;
-    }
-    body::before {
-      content: '';
-      position: fixed;
-      inset: 0;
-      background-image:
-        linear-gradient(rgba(79,140,255,.04) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(79,140,255,.04) 1px, transparent 1px);
-      background-size: 40px 40px;
-      animation: gridPan 30s linear infinite;
-      pointer-events: none;
-      z-index: 0;
-    }
-    body::after {
-      content: '';
-      position: fixed;
-      width: 600px;
-      height: 600px;
-      border-radius: 50%;
-      background: radial-gradient(circle, rgba(79,140,255,.12) 0%, transparent 70%);
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -60%);
-      pointer-events: none;
-      z-index: 0;
-      animation: orbPulse 6s ease-in-out infinite;
-    }
-    @keyframes gridPan {
-      from { background-position: 0 0; }
-      to { background-position: 40px 40px; }
-    }
-    @keyframes orbPulse {
-      0%, 100% { opacity: .7; transform: translate(-50%, -60%) scale(1); }
-      50% { opacity: 1; transform: translate(-50%, -60%) scale(1.08); }
-    }
-    @keyframes fadeUp {
-      from { opacity: 0; transform: translateY(20px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    #root {
-      position: relative;
-      z-index: 1;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
+      min-height: 100vh;
       min-height: 100dvh;
-      padding: 24px 16px;
-      gap: 32px;
-    }
-    .wordmark {
-      font-family: var(--sans);
-      font-weight: 800;
-      font-size: 13px;
-      letter-spacing: .35em;
-      text-transform: uppercase;
-      color: var(--muted);
+      background: #0b1020;
+      z-index: 2147483647;
+      isolation: isolate;
+      transform: translateZ(0);
       display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    .wordmark .dot {
-      width: 6px; height: 6px;
-      border-radius: 50%;
-      background: var(--accent);
-      animation: orbPulse 2s ease-in-out infinite;
-    }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      width: 100%;
-      max-width: 400px;
-      padding: 36px 32px;
-      animation: fadeUp .45s ease both;
-      box-shadow:
-        0 0 0 1px rgba(79,140,255,.06),
-        0 24px 60px rgba(0,0,0,.5);
-    }
-    .card-title {
-      font-size: 22px;
-      font-weight: 700;
-      margin-bottom: 4px;
-      letter-spacing: -.02em;
-    }
-    .card-sub {
-      font-size: 12px;
-      font-family: var(--mono);
-      color: var(--muted);
-      margin-bottom: 28px;
-      letter-spacing: .05em;
-    }
-    .tabs {
-      display: flex;
-      gap: 4px;
-      margin-bottom: 28px;
-      background: var(--bg);
-      border-radius: 8px;
-      padding: 4px;
-    }
-    .tab {
-      flex: 1;
-      text-align: center;
-      padding: 8px 0;
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 13px;
-      font-weight: 700;
-      letter-spacing: .03em;
-      color: var(--muted);
-      transition: background .2s, color .2s;
-      user-select: none;
-    }
-    .tab.active {
-      background: var(--border);
-      color: var(--text);
-    }
-    .field { margin-bottom: 16px; }
-    label {
-      display: block;
-      font-size: 11px;
-      font-family: var(--mono);
-      letter-spacing: .1em;
-      text-transform: uppercase;
-      color: var(--muted);
-      margin-bottom: 6px;
-    }
-    input[type="text"],
-    input[type="password"] {
-      width: 100%;
-      padding: 10px 12px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--mono);
-      font-size: 14px;
-      outline: none;
-      transition: border-color .2s, box-shadow .2s;
-    }
-    input:focus {
-      border-color: var(--accent-dim);
-      box-shadow: 0 0 0 3px rgba(79,140,255,.12);
-    }
-    button.primary {
-      margin-top: 8px;
-      width: 100%;
-      padding: 12px;
-      border: none;
-      border-radius: 6px;
-      background: var(--accent);
-      color: #fff;
-      font-family: var(--sans);
-      font-size: 14px;
-      font-weight: 700;
-      letter-spacing: .05em;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
       justify-content: center;
-      gap: 8px;
-      transition: background .2s, transform .1s;
+      align-items: center;
+      overflow: auto;
+      font-family: Arial, sans-serif;
+      color: #f5f5f5;
     }
-    button.primary:hover { background: #3a6fd1; }
-    button.primary:active { transform: scale(.98); }
-    button.primary:disabled { opacity: .5; cursor: not-allowed; }
-    .spinner-btn {
-      width: 16px; height: 16px;
-      border: 2px solid rgba(255,255,255,.3);
-      border-top-color: #fff;
-      border-radius: 50%;
-      animation: spin .7s linear infinite;
-      display: none;
-    }
-    button.primary.loading .spinner-btn { display: block; }
-    .msg {
-      margin-top: 12px;
-      font-size: 12px;
-      font-family: var(--mono);
-      min-height: 16px;
-      letter-spacing: .03em;
-    }
-    .msg.error { color: var(--error); }
-    .msg.success { color: var(--success); }
-    #loading-screen {
-      position: fixed; inset: 0;
-      z-index: 99;
-      background: var(--bg);
+    #auth-loading {
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
       gap: 20px;
-      transition: opacity .4s;
     }
-    #loading-screen .ld-logo {
-      font-family: var(--sans);
-      font-weight: 800;
-      font-size: 20px;
-      letter-spacing: .3em;
+    #auth-loading .loading-title {
+      font-size: 24px;
+      font-weight: bold;
+      color: #4f8cff;
+      letter-spacing: 2px;
       text-transform: uppercase;
-      color: var(--accent);
     }
-    #loading-screen .ld-spinner {
-      width: 36px; height: 36px;
-      border: 3px solid var(--border);
-      border-top-color: var(--accent);
+    #auth-loading .loading-sub {
+      font-size: 14px;
+      color: #556;
+      letter-spacing: 1px;
+    }
+    #auth-loading .spinner {
+      width: 44px;
+      height: 44px;
+      border: 4px solid #1e2a45;
+      border-top-color: #4f8cff;
       border-radius: 50%;
-      animation: spin .8s linear infinite;
+      animation: spin 0.8s linear infinite;
     }
-    #loading-screen .ld-sub {
-      font-family: var(--mono);
-      font-size: 12px;
-      color: var(--muted);
-      letter-spacing: .08em;
+    #auth-box {
+      display: none;
+      width: 100%;
     }
-    .tab-content { display: none; }
-    .tab-content.active { display: block; }
-    footer {
-      font-family: var(--mono);
-      font-size: 10px;
-      color: var(--muted);
-      letter-spacing: .08em;
-      opacity: .5;
+    #auth-box .container {
+      background: #151a2b;
+      padding: 20px 24px;
+      border-radius: 8px;
+      width: 100%;
+      max-width: 420px;
+      box-shadow: 0 0 20px rgba(0,0,0,0.4);
+      margin: 20px auto;
+    }
+    #auth-overlay h1 { text-align: center; margin-bottom: 16px; font-size: 20px; }
+    #auth-overlay .tabs { display: flex; margin-bottom: 16px; border-bottom: 1px solid #333; }
+    #auth-overlay .tab { flex: 1; text-align: center; padding: 8px 0; cursor: pointer; border-bottom: 2px solid transparent; color: #aaa; user-select: none; }
+    #auth-overlay .tab.active { border-bottom-color: #4f8cff; color: #fff; font-weight: bold; }
+    #auth-overlay .tab-content { display: none; }
+    #auth-overlay .tab-content.active { display: block; }
+    #auth-overlay label { display: block; margin-top: 10px; margin-bottom: 4px; font-size: 14px; }
+    #auth-overlay input[type="text"],
+    #auth-overlay input[type="password"] {
+      width: 100%; padding: 8px; border-radius: 4px;
+      border: 1px solid #333; background: #0f1422;
+      color: #f5f5f5; box-sizing: border-box; font-size: 14px;
+    }
+    #auth-overlay button {
+      margin-top: 16px; width: 100%; padding: 10px;
+      border: none; border-radius: 4px; background: #4f8cff;
+      color: #fff; font-size: 15px; cursor: pointer;
+    }
+    #auth-overlay button:hover { background: #3a6fd1; }
+    #auth-overlay .message { margin-top: 10px; font-size: 14px; min-height: 18px; }
+    #auth-overlay .error { color: #ff6b6b; }
+    #auth-overlay .success { color: #4cd964; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to   { opacity: 1; transform: translateY(0); }
     }
   </style>
 </head>
 <body>
-<div id="loading-screen">
-  <div class="ld-logo">VexaCloud</div>
-  <div class="ld-spinner"></div>
-  <div class="ld-sub">Establishing secure session&hellip;</div>
-</div>
-<div id="root">
-  <div class="wordmark"><span class="dot"></span> VEXACLOUD SECURE ACCESS</div>
-  <div class="card">
-    <div class="card-title">Authentication</div>
-    <div class="card-sub">restricted zone</div>
-    <div class="tabs">
-      <div class="tab" data-tab="signup">Create Account</div>
-      <div class="tab active" data-tab="login">Log In</div>
-    </div>
-    <div id="login" class="tab-content active">
-      <div class="field">
-        <label for="login-username">Username</label>
-        <input type="text" id="login-username" autocomplete="username" placeholder="username" />
+<div id="auth-overlay">
+  <div id="auth-loading">
+    <div class="loading-title">VexaCloud</div>
+    <div class="spinner"></div>
+    <div class="loading-sub">Loading secure session&hellip;</div>
+  </div>
+  <div id="auth-box">
+    <div class="container">
+      <h1>VexaCloud | User</h1>
+      <div class="tabs">
+        <div class="tab" data-tab="signup">Create Account</div>
+        <div class="tab active" data-tab="login">Log In</div>
       </div>
-      <div class="field">
-        <label for="login-password">Password</label>
-        <input type="password" id="login-password" autocomplete="current-password" placeholder="••••••••" />
-      </div>
-      <button class="primary" id="login-btn">
-        <span class="spinner-btn"></span>
-        <span class="btn-label">Log In</span>
-      </button>
-      <div id="login-msg" class="msg"></div>
-    </div>
-    <div id="signup" class="tab-content">
-      <div class="field">
+      <div id="signup" class="tab-content">
         <label for="signup-username">Username</label>
-        <input type="text" id="signup-username" autocomplete="username" placeholder="choose a username" />
-      </div>
-      <div class="field">
+        <input type="text" id="signup-username" autocomplete="username" />
         <label for="signup-password">Password</label>
-        <input type="password" id="signup-password" autocomplete="new-password" placeholder="••••••••" />
+        <input type="password" id="signup-password" autocomplete="new-password" />
+        <button id="signup-button">Create Account</button>
+        <div id="signup-message" class="message"></div>
       </div>
-      <button class="primary" id="signup-btn">
-        <span class="spinner-btn"></span>
-        <span class="btn-label">Request Access</span>
-      </button>
-      <div id="signup-msg" class="msg"></div>
+      <div id="login" class="tab-content active">
+        <label for="login-username">Username</label>
+        <input type="text" id="login-username" autocomplete="username" />
+        <label for="login-password">Password</label>
+        <input type="password" id="login-password" autocomplete="current-password" />
+        <button id="login-button">Log In</button>
+        <div id="login-message" class="message"></div>
+      </div>
     </div>
   </div>
-  <footer>protected by vexacloud worker</footer>
 </div>
 <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
 <script>
@@ -421,16 +242,13 @@ function serveLoginPage() {
     d.setTime(d.getTime() + days * 24 * 60 * 60 * 1000);
     document.cookie = name + "=" + value + "; expires=" + d.toUTCString() + "; path=/; SameSite=Lax";
   }
-
   function getCookie(name) {
     const match = document.cookie.match(new RegExp("(^| )" + name + "=([^;]+)"));
     return match ? match[2] : null;
   }
-
   function generateID() {
     return String(100000 + Math.floor(Math.random() * 900000));
   }
-
   function loadCronitor() {
     const s = document.createElement('script');
     s.async = true;
@@ -441,7 +259,6 @@ function serveLoginPage() {
     };
     cronitor('config', { clientKey: 'c983eb319c32e403949792590d38aae0' });
   }
-
   function setupUserIDAndBanCheck() {
     let userID = getCookie("userID");
     if (!userID) {
@@ -451,7 +268,6 @@ function serveLoginPage() {
     const currentPath = window.location.pathname;
     const desiredPath = "/" + userID + "/";
     const banFile = "/banned/" + userID + ".html";
-
     fetch(banFile, { method: "HEAD", cache: "no-store" })
       .then(response => {
         if (response.ok) {
@@ -462,42 +278,29 @@ function serveLoginPage() {
           history.replaceState(null, "", desiredPath + window.location.search + window.location.hash);
         }
         loadCronitor();
-        cronitor('ping', {
-          monitor: 'user-id-' + userID,
-          message: 'User ID: ' + userID,
-          url: desiredPath
-        });
+        cronitor('ping', { monitor: 'user-id-' + userID, message: 'User ID: ' + userID, url: desiredPath });
       })
       .catch(() => {
         if (currentPath !== desiredPath) {
           history.replaceState(null, "", desiredPath + window.location.search + window.location.hash);
         }
         loadCronitor();
-        cronitor('ping', {
-          monitor: 'user-id-' + userID,
-          message: 'User ID: ' + userID,
-          url: desiredPath
-        });
+        cronitor('ping', { monitor: 'user-id-' + userID, message: 'User ID: ' + userID, url: desiredPath });
       });
   }
 
-  const loadingScreen = document.getElementById('loading-screen');
-  loadingScreen.style.opacity = '0';
+  const overlay = document.getElementById('auth-overlay');
+  const authBox = document.getElementById('auth-box');
+  const loading = document.getElementById('auth-loading');
+
   setTimeout(() => {
-    loadingScreen.style.display = 'none';
+    loading.style.display = 'none';
+    authBox.style.display = 'block';
+    authBox.style.animation = 'fadeIn 0.3s ease';
     setupUserIDAndBanCheck();
-  }, 400);
+  }, 800);
 
   if (getCookie(COOKIE_NAME) === 'true') { location.reload(); return; }
-
-  function setMsg(el, text, type) {
-    el.textContent = text;
-    el.className = 'msg ' + (type || '');
-  }
-  function setLoading(btn, loading) {
-    btn.disabled = loading;
-    btn.classList.toggle('loading', loading);
-  }
 
   document.querySelectorAll('.tab').forEach(tab => {
     tab.addEventListener('click', () => {
@@ -505,18 +308,16 @@ function serveLoginPage() {
       document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
       tab.classList.add('active');
       document.getElementById(tab.dataset.tab).classList.add('active');
-      document.querySelectorAll('.msg').forEach(m => { m.textContent = ''; m.className = 'msg'; });
+      document.querySelectorAll('.message').forEach(m => { m.textContent = ''; m.className = 'message'; });
     });
   });
 
-  document.getElementById('login-btn').addEventListener('click', async () => {
-    const btn = document.getElementById('login-btn');
-    const msg = document.getElementById('login-msg');
+  document.getElementById('login-button').addEventListener('click', async () => {
+    const msg = document.getElementById('login-message');
     const user = document.getElementById('login-username').value.trim();
     const pass = document.getElementById('login-password').value;
-    setMsg(msg, '', '');
-    if (!user || !pass) { setMsg(msg, 'Required fields missing.', 'error'); return; }
-    setLoading(btn, true);
+    msg.textContent = ''; msg.className = 'message';
+    if (!user || !pass) { msg.textContent = 'Username and password required.'; msg.classList.add('error'); return; }
     const email = user + '@local.user';
     try {
       const { data: signInData, error: signInError } = await sb.auth.signInWithPassword({ email, password: pass });
@@ -526,32 +327,30 @@ function serveLoginPage() {
       const role = profiles[0].role || 'user';
       const allowedIds = profiles[0].allowed_user_ids || [];
       const currentID = getCookie('userID');
-      if (role !== 'admin' || !allowedIds.includes(currentID)) {
+      if (role === 'admin' && allowedIds.includes(currentID)) {
+        const cookieRes = await fetch('/__auth/set-cookie', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ grant: 'true' }),
+        });
+        if (!cookieRes.ok) throw new Error('Handshake failed.');
+        msg.textContent = 'Authenticated. Loading...';
+        msg.classList.add('success');
+        setTimeout(() => location.reload(), 600);
+      } else {
         throw new Error('Access denied.');
       }
-      const cookieRes = await fetch('/__auth/set-cookie', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ grant: 'true' }),
-      });
-      if (!cookieRes.ok) throw new Error('Handshake failed.');
-      setMsg(msg, 'Authenticated.', 'success');
-      setTimeout(() => location.reload(), 600);
     } catch (err) {
-      setMsg(msg, err.message, 'error');
-    } finally {
-      setLoading(btn, false);
+      msg.textContent = err.message; msg.classList.add('error');
     }
   });
 
-  document.getElementById('signup-btn').addEventListener('click', async () => {
-    const btn = document.getElementById('signup-btn');
-    const msg = document.getElementById('signup-msg');
+  document.getElementById('signup-button').addEventListener('click', async () => {
+    const msg = document.getElementById('signup-message');
     const user = document.getElementById('signup-username').value.trim();
     const pass = document.getElementById('signup-password').value;
-    setMsg(msg, '', '');
-    if (!user || !pass) { setMsg(msg, 'Required fields missing.', 'error'); return; }
-    setLoading(btn, true);
+    msg.textContent = ''; msg.className = 'message';
+    if (!user || !pass) { msg.textContent = 'Username and password required.'; msg.classList.add('error'); return; }
     const email = user + '@local.user';
     const currentID = getCookie('userID');
     try {
@@ -565,11 +364,9 @@ function serveLoginPage() {
         allowed_user_ids: currentID ? [currentID] : [],
       });
       if (profileError) throw profileError;
-      setMsg(msg, 'Request submitted.', 'success');
+      msg.textContent = 'Request submitted.'; msg.classList.add('success');
     } catch (err) {
-      setMsg(msg, err.message, 'error');
-    } finally {
-      setLoading(btn, false);
+      msg.textContent = err.message; msg.classList.add('error');
     }
   });
 })();
@@ -584,7 +381,7 @@ function serveLoginPage() {
       "Cache-Control": "no-store, no-cache, must-revalidate",
       "X-Frame-Options": "DENY",
       "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "default-src 'self'; script-src 'self' https://unpkg.com 'unsafe-inline' https://rum.cronitor.io; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com; connect-src https://vyrjjrgykqftryrisdbl.supabase.co https://rum.cronitor.io; img-src 'self' data:; frame-ancestors 'none';",
+      "Content-Security-Policy": "default-src 'self'; script-src 'self' https://unpkg.com 'unsafe-inline' https://rum.cronitor.io; style-src 'self' 'unsafe-inline'; connect-src https://vyrjjrgykqftryrisdbl.supabase.co https://rum.cronitor.io; img-src 'self' data:; frame-ancestors 'none';",
     },
   });
 }
