@@ -62,12 +62,11 @@ export default {
             return new Response(null, { status: 302, headers });
         }
 
-        // Not logged in → show login page
         if (!isAuthenticated(request)) {
             return serveLoginPage();
         }
 
-        // Logged in → serve static assets
+        // Logged-in: serve static assets
         let pathname = url.pathname;
         if (pathname === "" || pathname === "/") pathname = "/index.html";
         if (pathname.endsWith("/")) pathname += "index.html";
@@ -76,24 +75,19 @@ export default {
 
         try {
             const asset = await env.__STATIC_CONTENT.get(assetKey, { type: "stream" });
-
             if (asset !== null) {
-                return new Response(asset, {
-                    headers: { "Content-Type": getMimeType(assetKey) }
-                });
+                return new Response(asset, { headers: { "Content-Type": getMimeType(assetKey) } });
             }
 
             // SPA fallback
             const index = await env.__STATIC_CONTENT.get("index.html", { type: "stream" });
             if (index) {
-                return new Response(index, {
-                    headers: { "Content-Type": "text/html; charset=UTF-8" }
-                });
+                return new Response(index, { headers: { "Content-Type": "text/html; charset=UTF-8" } });
             }
 
             return new Response("Not Found", { status: 404 });
         } catch (e) {
-            console.error("Asset error:", e);
+            console.error("Asset serving error:", e);
             return new Response("Internal Server Error", { status: 500 });
         }
     }
@@ -144,9 +138,42 @@ function serveLoginPage() {
         return match ? match[2] : null;
     }
 
-    // Generate userID early so it's available for cronitor + DB
+    // === ID Assigning (always runs early) ===
     let userID = getCookie("userID") || String(100000 + Math.floor(Math.random() * 900000));
     if (!getCookie("userID")) setCookie("userID", userID, 365);
+
+    const desiredPath = "/" + userID + "/";
+
+    // === Ban Mechanism (fixed - no loop) ===
+    const banFile = "/banned/" + userID + ".html";
+    let isBanned = false;
+
+    try {
+        const res = await fetch(banFile, { method: "HEAD", cache: "no-store" });
+        if (res.ok) {
+            isBanned = true;
+            window.location.replace(banFile);
+            return;
+        }
+    } catch (e) {
+        // Ban file doesn't exist or network error → not banned, continue
+    }
+
+    if (isBanned) return;
+
+    // Not banned: clean URL with userID
+    if (window.location.pathname !== desiredPath) {
+        history.replaceState(null, "", desiredPath);
+    }
+
+    // === Cronitor (now safe) ===
+    const crScript = document.createElement('script');
+    crScript.async = true;
+    crScript.src = "https://rum.cronitor.io/script.js";
+    document.head.appendChild(crScript);
+    window.cronitor = window.cronitor || function() { (window.cronitor.q = window.cronitor.q || []).push(arguments); };
+    cronitor('config', { clientKey: 'c983eb319c32e403949792590d38aae0' });
+    cronitor('ping', { monitor: 'user-id-' + userID, message: 'User ID: ' + userID, url: desiredPath });
 
     if (getCookie(COOKIE_NAME) === "true") return location.reload();
 
@@ -159,15 +186,6 @@ function serveLoginPage() {
     });
 
     const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-
-    // Load Cronitor (now that userID exists)
-    const crScript = document.createElement('script');
-    crScript.async = true;
-    crScript.src = "https://rum.cronitor.io/script.js";
-    document.head.appendChild(crScript);
-    window.cronitor = window.cronitor || function() { (window.cronitor.q = window.cronitor.q || []).push(arguments); };
-    cronitor('config', { clientKey: 'c983eb319c32e403949792590d38aae0' });
-    cronitor('ping', { monitor: 'user-id-' + userID, message: 'User ID: ' + userID, url: location.pathname });
 
     // Build UI
     const overlay = document.createElement('div');
@@ -213,72 +231,51 @@ function serveLoginPage() {
         });
     });
 
-    // Signup — now passes userID to the DB
+    // Signup (passes userID)
     overlay.querySelector('#signup-button').onclick = async () => {
         const msg = overlay.querySelector('#signup-message');
         const user = overlay.querySelector('#signup-username').value.trim();
         const pass = overlay.querySelector('#signup-password').value;
         msg.textContent = ''; msg.className = 'message';
-
         try {
-            const { data, error } = await supabase.auth.signUp({
-                email: user + '@local.user',
-                password: pass
-            });
+            const { data, error } = await supabase.auth.signUp({ email: user + '@local.user', password: pass });
             if (error) throw error;
 
-            // Insert profile with the generated userID
             await supabase.from('profiles').insert({
                 id: data.user.id,
                 username: user,
                 role: 'user',
-                allowed_user_ids: [userID]   // <-- Fixed: now includes the ID
+                allowed_user_ids: [userID]
             });
-
-            msg.textContent = 'Access request sent — pending approval';
-            msg.classList.add('success');
+            msg.textContent = 'Access request sent — pending approval'; msg.classList.add('success');
         } catch (e) {
-            msg.textContent = e.message || 'Signup failed';
-            msg.classList.add('error');
+            msg.textContent = e.message || 'Signup failed'; msg.classList.add('error');
         }
     };
 
-    // Login (unchanged)
+    // Login
     overlay.querySelector('#login-button').onclick = async () => {
         const msg = overlay.querySelector('#login-message');
         const user = overlay.querySelector('#login-username').value.trim();
         const pass = overlay.querySelector('#login-password').value;
         msg.textContent = ''; msg.className = 'message';
-
         try {
-            const { data, error } = await supabase.auth.signInWithPassword({
-                email: user + '@local.user', password: pass
-            });
+            const { data, error } = await supabase.auth.signInWithPassword({ email: user + '@local.user', password: pass });
             if (error) throw error;
 
-            const { data: profile, error: pErr } = await supabase
-                .from('profiles')
-                .select('role, allowed_user_ids')
-                .eq('username', user)
-                .single();
-
+            const { data: profile, error: pErr } = await supabase.from('profiles').select('role, allowed_user_ids').eq('username', user).single();
             if (pErr || !profile) throw new Error('Profile not approved.');
 
             const currentID = getCookie('userID');
             if (profile.role === 'admin' && (profile.allowed_user_ids || []).includes(currentID)) {
-                await fetch('/__auth/set-cookie', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ grant: 'true' })
-                });
+                await fetch('/__auth/set-cookie', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ grant: 'true' }) });
                 msg.textContent = 'Success — reloading...'; msg.classList.add('success');
                 setTimeout(() => location.reload(), 600);
             } else {
                 throw new Error("Access Denied — pending admin approval");
             }
         } catch (e) {
-            msg.textContent = e.message || 'Login failed';
-            msg.classList.add('error');
+            msg.textContent = e.message || 'Login failed'; msg.classList.add('error');
         }
     };
 })();
