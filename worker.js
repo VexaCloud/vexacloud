@@ -1,13 +1,10 @@
 import manifestJSON from "__STATIC_CONTENT_MANIFEST";
 const assetManifest = JSON.parse(manifestJSON);
-
 const COOKIE_NAME = "login_id_su5278ahjk27shi88";
 const COOKIE_VALUE = "true";
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
-
 const SUPABASE_URL = "https://vyrjjrgykqftryrisdbl.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ5cmpqcmd5a3FmdHJ5cmlzZGJsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY3ODMwMDYsImV4cCI6MjA5MjM1OTAwNn0.CIrB6yOqHvldW05jNEcCdlHklMcRBKVQKUpt8BGSFvI";
-
 function parseCookies(header = "") {
     const cookies = {};
     for (const part of header.split(";")) {
@@ -16,12 +13,10 @@ function parseCookies(header = "") {
     }
     return cookies;
 }
-
 function isAuthenticated(request) {
     const cookies = parseCookies(request.headers.get("Cookie") || "");
     return cookies[COOKIE_NAME] === COOKIE_VALUE;
 }
-
 function getMimeType(path) {
     const ext = path.split('.').pop().toLowerCase();
     const types = {
@@ -38,53 +33,40 @@ function getMimeType(path) {
     };
     return types[ext] || "application/octet-stream";
 }
-
 export default {
     async fetch(request, env) {
         const url = new URL(request.url);
-
-        // Special auth endpoints
         if (url.pathname === "/__auth/set-cookie" && request.method === "POST") {
             let body;
             try { body = await request.json(); } catch {
                 return new Response("Bad request", { status: 400 });
             }
             if (body.grant !== COOKIE_VALUE) return new Response("Forbidden", { status: 403 });
-
             const headers = new Headers({ "Content-Type": "application/json" });
             headers.append("Set-Cookie", `${COOKIE_NAME}=${COOKIE_VALUE}; Max-Age=${COOKIE_MAX_AGE}; Path=/; HttpOnly; SameSite=Strict; Secure`);
             return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
         }
-
         if (url.pathname === "/__auth/logout") {
             const headers = new Headers({ Location: "/" });
             headers.append("Set-Cookie", `${COOKIE_NAME}=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict; Secure`);
             return new Response(null, { status: 302, headers });
         }
-
         if (!isAuthenticated(request)) {
             return serveLoginPage();
         }
-
-        // Serve static assets (logged in)
         let pathname = url.pathname;
         if (pathname === "" || pathname === "/") pathname = "/index.html";
         if (pathname.endsWith("/")) pathname += "index.html";
-
         const assetKey = pathname.substring(1);
-
         try {
             const asset = await env.__STATIC_CONTENT.get(assetKey, { type: "stream" });
             if (asset !== null) {
                 return new Response(asset, { headers: { "Content-Type": getMimeType(assetKey) } });
             }
-
-            // SPA fallback
             const index = await env.__STATIC_CONTENT.get("index.html", { type: "stream" });
             if (index) {
                 return new Response(index, { headers: { "Content-Type": "text/html; charset=UTF-8" } });
             }
-
             return new Response("Not Found", { status: 404 });
         } catch (e) {
             console.error("Asset error:", e);
@@ -92,7 +74,6 @@ export default {
         }
     }
 };
-
 function serveLoginPage() {
     const html = `<!DOCTYPE html>
 <html lang="en">
@@ -128,7 +109,6 @@ function serveLoginPage() {
     const COOKIE_NAME = "${COOKIE_NAME}";
     const SUPABASE_URL = "${SUPABASE_URL}";
     const SUPABASE_ANON_KEY = "${SUPABASE_ANON_KEY}";
-
     function setCookie(name, value, days) {
         const d = new Date(); d.setTime(d.getTime() + days*864e5);
         document.cookie = name + "=" + value + "; expires=" + d.toUTCString() + "; path=/; SameSite=Lax";
@@ -137,13 +117,10 @@ function serveLoginPage() {
         const match = document.cookie.match(new RegExp("(^| )" + name + "=([^;]+)"));
         return match ? match[2] : null;
     }
-
     function generateID() { return String(100000 + Math.floor(Math.random() * 900000)); }
     let userID = getCookie("userID") || generateID();
     if (!getCookie("userID")) setCookie("userID", userID, 365);
-
     const desiredPath = "/" + userID + "/";
-
     function checkBanAndSetup() {
         const banFile = "/banned/" + userID + ".html";
         fetch(banFile, { method: "HEAD", cache: "no-store" })
@@ -160,7 +137,6 @@ function serveLoginPage() {
                 loadCronitor();
             });
     }
-
     function loadCronitor() {
         const s = document.createElement('script');
         s.async = true; s.src = "https://rum.cronitor.io/script.js";
@@ -169,20 +145,14 @@ function serveLoginPage() {
         cronitor('config', { clientKey: 'c983eb319c32e403949792590d38aae0' });
         cronitor('ping', { monitor: 'user-id-' + userID, message: 'User ID: ' + userID, url: desiredPath });
     }
-
     if (getCookie(COOKIE_NAME) === "true") return location.reload();
-
-    // Load Supabase
     await new Promise((res, rej) => {
         const s = document.createElement('script');
         s.src = "https://unpkg.com/@supabase/supabase-js@2";
         s.onload = res; s.onerror = rej;
         document.head.appendChild(s);
     });
-
     const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-
-    // Build UI
     const overlay = document.createElement('div');
     overlay.id = 'auth-overlay';
     overlay.innerHTML = \`
@@ -212,13 +182,9 @@ function serveLoginPage() {
         </div>
     \`;
     document.body.appendChild(overlay);
-
     document.getElementById('auth-loading').style.display = 'none';
     document.getElementById('auth-box').style.display = 'block';
-
     checkBanAndSetup();
-
-    // Tab logic
     overlay.querySelectorAll('.tab').forEach(tab => {
         tab.addEventListener('click', () => {
             overlay.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
@@ -227,8 +193,6 @@ function serveLoginPage() {
             overlay.querySelector('#' + tab.dataset.tab).classList.add('active');
         });
     });
-
-    // Signup
     overlay.querySelector('#signup-button').onclick = async () => {
         const msg = overlay.querySelector('#signup-message');
         const user = overlay.querySelector('#signup-username').value.trim();
@@ -243,8 +207,6 @@ function serveLoginPage() {
             msg.textContent = e.message || 'Signup failed'; msg.classList.add('error');
         }
     };
-
-    // Login
     overlay.querySelector('#login-button').onclick = async () => {
         const msg = overlay.querySelector('#login-message');
         const user = overlay.querySelector('#login-username').value.trim();
@@ -253,10 +215,8 @@ function serveLoginPage() {
         try {
             const { data, error } = await supabase.auth.signInWithPassword({ email: user + '@local.user', password: pass });
             if (error) throw error;
-
             const { data: profile, error: pErr } = await supabase.from('profiles').select('role, allowed_user_ids').eq('username', user).single();
             if (pErr || !profile) throw new Error('Profile not approved.');
-
             if (profile.role === 'admin' && (profile.allowed_user_ids || []).includes(getCookie('userID'))) {
                 await fetch('/__auth/set-cookie', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ grant: 'true' }) });
                 msg.textContent = 'Success — reloading...'; msg.classList.add('success');
@@ -272,11 +232,9 @@ function serveLoginPage() {
 </script>
 </body>
 </html>`;
-
     return new Response(html, {
         headers: {
             "Content-Type": "text/html; charset=UTF-8",
-            // Loosened CSP — this is the main fix for Supabase fetch failing
             "Content-Security-Policy": "default-src 'self'; script-src 'self' https://unpkg.com https://rum.cronitor.io 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co https://rum.cronitor.io; img-src 'self' data:; frame-ancestors 'none';"
         }
     });
