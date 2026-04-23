@@ -1,4 +1,4 @@
-name = "vexacloud-gate"
+name = "vexacloud"
 main = "worker.js"
 compatibility_date = "2024-01-01"
 
