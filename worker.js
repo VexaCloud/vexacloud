@@ -66,7 +66,7 @@ export default {
             return serveLoginPage();
         }
 
-        // Logged-in: serve static assets
+        // Serve static assets (logged in)
         let pathname = url.pathname;
         if (pathname === "" || pathname === "/") pathname = "/index.html";
         if (pathname.endsWith("/")) pathname += "index.html";
@@ -87,7 +87,7 @@ export default {
 
             return new Response("Not Found", { status: 404 });
         } catch (e) {
-            console.error("Asset serving error:", e);
+            console.error("Asset error:", e);
             return new Response("Internal Server Error", { status: 500 });
         }
     }
@@ -138,42 +138,37 @@ function serveLoginPage() {
         return match ? match[2] : null;
     }
 
-    // === ID Assigning (always runs early) ===
-    let userID = getCookie("userID") || String(100000 + Math.floor(Math.random() * 900000));
+    function generateID() { return String(100000 + Math.floor(Math.random() * 900000)); }
+    let userID = getCookie("userID") || generateID();
     if (!getCookie("userID")) setCookie("userID", userID, 365);
 
     const desiredPath = "/" + userID + "/";
 
-    // === Ban Mechanism (fixed - no loop) ===
-    const banFile = "/banned/" + userID + ".html";
-    let isBanned = false;
-
-    try {
-        const res = await fetch(banFile, { method: "HEAD", cache: "no-store" });
-        if (res.ok) {
-            isBanned = true;
-            window.location.replace(banFile);
-            return;
-        }
-    } catch (e) {
-        // Ban file doesn't exist or network error → not banned, continue
+    function checkBanAndSetup() {
+        const banFile = "/banned/" + userID + ".html";
+        fetch(banFile, { method: "HEAD", cache: "no-store" })
+            .then(res => {
+                if (res.ok) {
+                    window.location.replace(banFile);
+                    return;
+                }
+                if (window.location.pathname !== desiredPath) history.replaceState(null, "", desiredPath);
+                loadCronitor();
+            })
+            .catch(() => {
+                if (window.location.pathname !== desiredPath) history.replaceState(null, "", desiredPath);
+                loadCronitor();
+            });
     }
 
-    if (isBanned) return;
-
-    // Not banned: clean URL with userID
-    if (window.location.pathname !== desiredPath) {
-        history.replaceState(null, "", desiredPath);
+    function loadCronitor() {
+        const s = document.createElement('script');
+        s.async = true; s.src = "https://rum.cronitor.io/script.js";
+        document.head.appendChild(s);
+        window.cronitor = window.cronitor || function() { (window.cronitor.q = window.cronitor.q || []).push(arguments); };
+        cronitor('config', { clientKey: 'c983eb319c32e403949792590d38aae0' });
+        cronitor('ping', { monitor: 'user-id-' + userID, message: 'User ID: ' + userID, url: desiredPath });
     }
-
-    // === Cronitor (now safe) ===
-    const crScript = document.createElement('script');
-    crScript.async = true;
-    crScript.src = "https://rum.cronitor.io/script.js";
-    document.head.appendChild(crScript);
-    window.cronitor = window.cronitor || function() { (window.cronitor.q = window.cronitor.q || []).push(arguments); };
-    cronitor('config', { clientKey: 'c983eb319c32e403949792590d38aae0' });
-    cronitor('ping', { monitor: 'user-id-' + userID, message: 'User ID: ' + userID, url: desiredPath });
 
     if (getCookie(COOKIE_NAME) === "true") return location.reload();
 
@@ -221,7 +216,9 @@ function serveLoginPage() {
     document.getElementById('auth-loading').style.display = 'none';
     document.getElementById('auth-box').style.display = 'block';
 
-    // Tab switching
+    checkBanAndSetup();
+
+    // Tab logic
     overlay.querySelectorAll('.tab').forEach(tab => {
         tab.addEventListener('click', () => {
             overlay.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
@@ -231,7 +228,7 @@ function serveLoginPage() {
         });
     });
 
-    // Signup (passes userID)
+    // Signup
     overlay.querySelector('#signup-button').onclick = async () => {
         const msg = overlay.querySelector('#signup-message');
         const user = overlay.querySelector('#signup-username').value.trim();
@@ -240,13 +237,7 @@ function serveLoginPage() {
         try {
             const { data, error } = await supabase.auth.signUp({ email: user + '@local.user', password: pass });
             if (error) throw error;
-
-            await supabase.from('profiles').insert({
-                id: data.user.id,
-                username: user,
-                role: 'user',
-                allowed_user_ids: [userID]
-            });
+            await supabase.from('profiles').insert({ id: data.user.id, username: user, role: 'user', allowed_user_ids: [userID] });
             msg.textContent = 'Access request sent — pending approval'; msg.classList.add('success');
         } catch (e) {
             msg.textContent = e.message || 'Signup failed'; msg.classList.add('error');
@@ -266,9 +257,8 @@ function serveLoginPage() {
             const { data: profile, error: pErr } = await supabase.from('profiles').select('role, allowed_user_ids').eq('username', user).single();
             if (pErr || !profile) throw new Error('Profile not approved.');
 
-            const currentID = getCookie('userID');
-            if (profile.role === 'admin' && (profile.allowed_user_ids || []).includes(currentID)) {
-                await fetch('/__auth/set-cookie', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ grant: 'true' }) });
+            if (profile.role === 'admin' && (profile.allowed_user_ids || []).includes(getCookie('userID'))) {
+                await fetch('/__auth/set-cookie', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ grant: 'true' }) });
                 msg.textContent = 'Success — reloading...'; msg.classList.add('success');
                 setTimeout(() => location.reload(), 600);
             } else {
@@ -286,7 +276,8 @@ function serveLoginPage() {
     return new Response(html, {
         headers: {
             "Content-Type": "text/html; charset=UTF-8",
-            "Content-Security-Policy": "default-src 'self'; script-src 'self' https://unpkg.com https://rum.cronitor.io 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' ${SUPABASE_URL} https://rum.cronitor.io; img-src 'self' data:;"
+            // Loosened CSP — this is the main fix for Supabase fetch failing
+            "Content-Security-Policy": "default-src 'self'; script-src 'self' https://unpkg.com https://rum.cronitor.io 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co https://rum.cronitor.io; img-src 'self' data:; frame-ancestors 'none';"
         }
     });
 }
