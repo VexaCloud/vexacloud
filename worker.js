@@ -103,7 +103,7 @@ return `
 <html>
 <head>
     <title>VexaCloud | Login</title>
-    <link rel="icon" href="/images/favicon.png">
+    <link rel="icon" href="https://vexacloud-assets.github.io/images/favicon.png">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <script>
