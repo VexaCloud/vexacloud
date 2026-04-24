@@ -1,511 +1,485 @@
 import manifestJSON from "__STATIC_CONTENT_MANIFEST"
-
 const assetManifest = JSON.parse(manifestJSON)
+
 const SUPABASE_URL = "https://vyrjjrgykqftryrisdbl.supabase.co"
-const SUPABASE_ANON_KEY =
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ5cmpqcmd5a3FmdHJ5cmlzZGJsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY3ODMwMDYsImV4cCI6MjA5MjM1OTAwNn0.CIrB6yOqHvldW05jNEcCdlHklMcRBKVQKUpt8BGSFvI"
+const SUPABASE_ANON_KEY = "YOUR_KEY_HERE"
 
 const sessions = new Map()
-
 function parseCookies(header) {
-  const cookies = {}
-  if (!header) return cookies
-  const parts = header.split(";")
-  for (const part of parts) {
-    const [k, ...v] = part.trim().split("=")
-    if (!k) continue
-    cookies[k] = v.join("=")
-  }
-  return cookies
-}
-
-function generateUserId() {
-  return String(100000 + Math.floor(Math.random() * 900000))
+    const cookies = {}
+    if (!header) return cookies
+    const parts = header.split(";")
+    for (const part of parts) {
+        const [k, ...v] = part.trim().split("=")
+        if (!k) continue
+        cookies[k] = v.join("=")
+    }
+    return cookies
 }
 
 function getMimeType(path) {
-  const ext = path.split(".").pop().toLowerCase()
-  const types = {
-    html: "text/html; charset=UTF-8",
-    js: "application/javascript",
-    css: "text/css",
-    png: "image/png",
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-    svg: "image/svg+xml",
-    json: "application/json",
-    woff2: "font/woff2",
-    ico: "image/x-icon"
-  }
-  return types[ext] || "application/octet-stream"
+    const ext = path.split(".").pop().toLowerCase()
+    const types = {
+        html: "text/html; charset=UTF-8",
+        js: "application/javascript",
+        css: "text/css",
+        png: "image/png",
+        jpg: "image/jpeg",
+        jpeg: "image/jpeg",
+        svg: "image/svg+xml",
+        json: "application/json",
+        woff2: "font/woff2",
+        ico: "image/x-icon"
+    }
+    return types[ext] || "application/octet-stream"
 }
 
-async function serveIndex(env, userId) {
-  const candidate = `${userId}/index.html`
-  const mapped = assetManifest[candidate] || assetManifest["index.html"] || "index.html"
-  const index = await env.__STATIC_CONTENT.get(mapped, { type: "stream" })
-  if (!index) {
-    return new Response("<!doctype html><html><head><title>App</title></head><body></body></html>", {
-      status: 200,
-      headers: { "Content-Type": "text/html; charset=UTF-8" }
-    })
-  }
-  return new Response(index, {
-    status: 200,
-    headers: { "Content-Type": "text/html; charset=UTF-8" }
-  })
+function resolveAssetPath(pathname, userId) {
+    if (pathname === "/" || pathname === "") {
+        return `${userId}/index.html`
+    }
+    if (pathname.endsWith("/")) {
+        return pathname.slice(1) + "index.html"
+    }
+    return pathname.slice(1)
+}
+
+function assignUserIDAndCheckBan(request, env) {
+    const cookies = parseCookies(request.headers.get("Cookie") || "")
+    let userId = cookies["userID"]
+
+    const headers = new Headers()
+
+    if (!userId) {
+        userId = String(100000 + Math.floor(Math.random() * 900000))
+        headers.append("Set-Cookie", `userID=${userId}; Max-Age=31536000; Path=/; SameSite=Lax`)
+    }
+
+    return { userId, headers }
 }
 
 async function checkBan(env, userId) {
-  const key = assetManifest[`banned/${userId}.html`] || `banned/${userId}.html`
-  const asset = await env.__STATIC_CONTENT.get(key, { type: "stream" })
-  if (!asset) return null
-  return new Response(asset, {
-    status: 200,
-    headers: { "Content-Type": "text/html; charset=UTF-8" }
-  })
+    const key = `banned/${userId}.html`
+    const mapped = assetManifest[key] || key
+    const file = await env.__STATIC_CONTENT.get(mapped, { type: "stream" })
+    if (!file) return null
+
+    return new Response(file, {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=UTF-8" }
+    })
 }
 
+async function serveStaticAsset(env, assetKey) {
+    const mapped = assetManifest[assetKey] || assetKey
+    const file = await env.__STATIC_CONTENT.get(mapped, { type: "stream" })
+    return file || null
+}
+
+async function serveUserIndex(env, userId) {
+    const key = `${userId}/index.html`
+    const mapped = assetManifest[key] || assetManifest["index.html"] || "index.html"
+    const file = await env.__STATIC_CONTENT.get(mapped, { type: "stream" })
+
+    return new Response(file, {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=UTF-8" }
+    })
+}
+
+async function spaFallback(env, userId) {
+    return await serveUserIndex(env, userId)
+}
+
+function getSession(request) {
+    const cookies = parseCookies(request.headers.get("Cookie") || "")
+    const token = cookies["session"]
+    if (!token) return null
+    return sessions.get(token) || null
+}
 function loginPageHTML() {
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<title>Login</title>
-<meta name="viewport" content="width=device-width,initial-scale=1" />
+return `
 <style>
-  :root {
-    color-scheme: dark;
-    --bg: #050509;
-    --card-bg: #0b0b12;
-    --border: #1f1f2b;
-    --accent: #4f46e5;
-    --accent-soft: rgba(79,70,229,0.12);
-    --text: #f9fafb;
-    --muted: #9ca3af;
-    --danger: #f97373;
-    --radius: 14px;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    min-height: 100vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: radial-gradient(circle at top, #111827 0, #020617 55%, #000 100%);
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-    color: var(--text);
-  }
-  .shell {
+#auth-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
     width: 100%;
-    max-width: 420px;
-    padding: 24px;
-  }
-  .card {
-    background: radial-gradient(circle at top left, rgba(79,70,229,0.18), transparent 55%),
-                radial-gradient(circle at bottom right, rgba(15,23,42,0.9), #020617 70%);
-    border-radius: var(--radius);
-    border: 1px solid rgba(148,163,184,0.18);
-    box-shadow:
-      0 18px 45px rgba(15,23,42,0.85),
-      0 0 0 1px rgba(15,23,42,0.9);
-    padding: 24px 22px 22px;
-    backdrop-filter: blur(18px);
-  }
-  .header {
-    margin-bottom: 18px;
-  }
-  .title-row {
+    height: 100%;
+    min-height: 100vh;
+    min-height: 100dvh;
+    background: #0b1020;
+    z-index: 2147483647;
+    isolation: isolate;
+    transform: translateZ(0);
     display: flex;
+    justify-content: center;
     align-items: center;
-    gap: 10px;
-    margin-bottom: 4px;
-  }
-  .logo-dot {
-    width: 22px;
-    height: 22px;
-    border-radius: 999px;
-    background: radial-gradient(circle at 30% 20%, #e5e7eb, #9ca3af 40%, #4b5563 100%);
-    box-shadow:
-      0 0 0 1px rgba(15,23,42,0.9),
-      0 10px 18px rgba(15,23,42,0.9);
-    position: relative;
-    overflow: hidden;
-  }
-  .logo-dot::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: radial-gradient(circle at 30% 20%, rgba(255,255,255,0.7), transparent 55%);
-    mix-blend-mode: screen;
-  }
-  .title {
-    font-size: 15px;
-    font-weight: 600;
-    letter-spacing: 0.03em;
-  }
-  .subtitle {
-    font-size: 12px;
-    color: var(--muted);
-  }
-  .field-group {
+    overflow: auto;
+    font-family: Arial, sans-serif;
+    color: #f5f5f5;
+}
+
+#auth-loading {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    margin-top: 10px;
-  }
-  .label-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-  }
-  label {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--muted);
-  }
-  .input-wrap {
-    position: relative;
-  }
-  input {
-    width: 100%;
-    padding: 9px 10px;
-    border-radius: 9px;
-    border: 1px solid rgba(148,163,184,0.35);
-    background: rgba(15,23,42,0.9);
-    color: var(--text);
-    font-size: 13px;
-    outline: none;
-    transition: border-color 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
-  }
-  input::placeholder {
-    color: rgba(148,163,184,0.7);
-  }
-  input:focus {
-    border-color: rgba(129,140,248,0.9);
-    box-shadow: 0 0 0 1px rgba(129,140,248,0.5);
-    background: rgba(15,23,42,0.98);
-  }
-  .error {
-    margin-top: 8px;
-    font-size: 11px;
-    color: var(--danger);
-    min-height: 14px;
-  }
-  .button-row {
-    margin-top: 16px;
-    display: flex;
-    gap: 8px;
     align-items: center;
-  }
-  button {
-    flex: 1;
-    border: none;
-    border-radius: 999px;
-    padding: 9px 12px;
-    font-size: 13px;
-    font-weight: 500;
-    cursor: pointer;
-    background: linear-gradient(135deg, #4f46e5, #6366f1);
-    color: #f9fafb;
-    box-shadow:
-      0 10px 25px rgba(79,70,229,0.55),
-      0 0 0 1px rgba(15,23,42,0.9);
-    transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.08s ease;
-  }
-  button:hover {
-    filter: brightness(1.05);
-    transform: translateY(-0.5px);
-    box-shadow:
-      0 14px 30px rgba(79,70,229,0.7),
-      0 0 0 1px rgba(15,23,42,0.9);
-  }
-  button:active {
-    transform: translateY(0.5px);
-    box-shadow:
-      0 8px 18px rgba(79,70,229,0.6),
-      0 0 0 1px rgba(15,23,42,0.9);
-  }
-  .status {
-    font-size: 11px;
-    color: var(--muted);
-  }
+    gap: 20px;
+}
+#auth-loading .loading-title {
+    font-size: 24px;
+    font-weight: bold;
+    color: #4f8cff;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+}
+#auth-loading .loading-sub {
+    font-size: 14px;
+    color: #556;
+    letter-spacing: 1px;
+}
+#auth-loading .spinner {
+    width: 44px;
+    height: 44px;
+    border: 4px solid #1e2a45;
+    border-top-color: #4f8cff;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+}
+
+#auth-box {
+    display: none;
+    width: 100%;
+}
+#auth-box .container {
+    background: #151a2b;
+    padding: 20px 24px;
+    border-radius: 8px;
+    width: 100%;
+    max-width: 420px;
+    box-shadow: 0 0 20px rgba(0,0,0,0.4);
+    margin: 20px auto;
+}
+
+#auth-overlay h1 { text-align: center; margin-bottom: 16px; font-size: 20px; }
+#auth-overlay .tabs { display: flex; margin-bottom: 16px; border-bottom: 1px solid #333; }
+#auth-overlay .tab { flex: 1; text-align: center; padding: 8px 0; cursor: pointer; border-bottom: 2px solid transparent; color: #aaa; user-select: none; }
+#auth-overlay .tab.active { border-bottom-color: #4f8cff; color: #fff; font-weight: bold; }
+#auth-overlay .tab-content { display: none; }
+#auth-overlay .tab-content.active { display: block; }
+
+#auth-overlay label { display: block; margin-top: 10px; margin-bottom: 4px; font-size: 14px; }
+#auth-overlay input[type="text"],
+#auth-overlay input[type="password"] {
+    width: 100%; padding: 8px; border-radius: 4px;
+    border: 1px solid #333; background: #0f1422;
+    color: #f5f5f5; box-sizing: border-box; font-size: 14px;
+}
+
+#auth-overlay button {
+    margin-top: 16px; width: 100%; padding: 10px;
+    border: none; border-radius: 4px; background: #4f8cff;
+    color: #fff; font-size: 15px; cursor: pointer;
+}
+#auth-overlay button:hover { background: #3a6fd1; }
+
+#auth-overlay .message { margin-top: 10px; font-size: 14px; min-height: 18px; }
+#auth-overlay .error { color: #ff6b6b; }
+#auth-overlay .success { color: #4cd964; }
+
+@keyframes spin { to { transform: rotate(360deg); } }
 </style>
-</head>
-<body>
-<div class="shell">
-  <div class="card">
-    <div class="header">
-      <div class="title-row">
-        <div class="logo-dot"></div>
-        <div class="title">Sign in to continue</div>
-      </div>
-      <div class="subtitle">Access is restricted to registered devices and accounts.</div>
-    </div>
-    <div class="field-group">
-      <div>
-        <div class="label-row">
-          <label for="username">Username</label>
-        </div>
-        <div class="input-wrap">
-          <input id="username" autocomplete="username" placeholder="your.username" />
-        </div>
-      </div>
-      <div>
-        <div class="label-row">
-          <label for="password">Password</label>
-        </div>
-        <div class="input-wrap">
-          <input id="password" type="password" autocomplete="current-password" placeholder="••••••••" />
-        </div>
-      </div>
-    </div>
-    <div class="error" id="error"></div>
-    <div class="button-row">
-      <button id="loginBtn">Continue</button>
-      <div class="status" id="status"></div>
-    </div>
-  </div>
+
+<div id="auth-overlay">
+<div id="auth-loading">
+    <div class="loading-title">VexaCloud</div>
+    <div class="spinner"></div>
+    <div class="loading-sub">Loading secure session…</div>
 </div>
+
+<div id="auth-box">
+    <div class="container">
+        <h1>VexaCloud | User</h1>
+        <div class="tabs">
+            <div class="tab" data-tab="signup">Create Account</div>
+            <div class="tab active" data-tab="login">Log In</div>
+        </div>
+
+        <div id="signup" class="tab-content">
+            <label for="signup-username">Username</label>
+            <input type="text" id="signup-username" autocomplete="username" />
+
+            <label for="signup-password">Password</label>
+            <input type="password" id="signup-password" autocomplete="new-password" />
+
+            <button id="signup-button">Create Account</button>
+            <div id="signup-message" class="message"></div>
+        </div>
+
+        <div id="login" class="tab-content active">
+            <label for="login-username">Username</label>
+            <input type="text" id="login-username" autocomplete="username" />
+
+            <label for="login-password">Password</label>
+            <input type="password" id="login-password" autocomplete="current-password" />
+
+            <button id="login-button">Log In</button>
+            <div id="login-message" class="message"></div>
+        </div>
+    </div>
+</div>
+</div>
+
 <script>
-  const btn = document.getElementById("loginBtn");
-  const err = document.getElementById("error");
-  const statusEl = document.getElementById("status");
-  btn.addEventListener("click", async () => {
-    err.textContent = "";
-    statusEl.textContent = "Verifying…";
-    btn.disabled = true;
-    try {
-      const username = document.getElementById("username").value.trim();
-      const password = document.getElementById("password").value;
-      if (!username || !password) {
-        err.textContent = "Enter both username and password.";
-        statusEl.textContent = "";
-        btn.disabled = false;
+document.querySelectorAll(".tab").forEach(tab => {
+    tab.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+        document.querySelectorAll(".tab-content").forEach(c => c.classList.remove("active"));
+
+        tab.classList.add("active");
+        document.getElementById(tab.dataset.tab).classList.add("active");
+    });
+});
+
+document.getElementById("signup-button").addEventListener("click", async () => {
+    const username = document.getElementById("signup-username").value.trim();
+    const password = document.getElementById("signup-password").value;
+    const msg = document.getElementById("signup-message");
+
+    msg.textContent = "";
+
+    if (!username || !password) {
+        msg.textContent = "Enter username and password.";
+        msg.className = "message error";
         return;
-      }
-      const res = await fetch("/__auth/login", {
+    }
+
+    const res = await fetch("/__auth/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password })
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        if (data && data.error === "device_changed") {
-          err.textContent = data.message || "Device mismatch. Please contact support.";
-        } else if (data && data.error === "access_denied") {
-          err.textContent = "Access denied for this account.";
-        } else if (data && data.error === "invalid_credentials") {
-          err.textContent = "Invalid username or password.";
-        } else {
-          err.textContent = "Login failed. Try again.";
-        }
-        statusEl.textContent = "";
-        btn.disabled = false;
+    });
+
+    const data = await res.json();
+
+    if (!res.ok) {
+        msg.textContent = data.error || "Signup failed.";
+        msg.className = "message error";
         return;
-      }
-      statusEl.textContent = "Success. Loading…";
-      location.reload();
-    } catch (e) {
-      err.textContent = "Network error. Try again.";
-      statusEl.textContent = "";
-      btn.disabled = false;
     }
-  });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") btn.click();
-  });
+
+    msg.textContent = "Signup request submitted. Your account is pending approval.";
+    msg.className = "message success";
+});
+
+// Login
+document.getElementById("login-button").addEventListener("click", async () => {
+    const username = document.getElementById("login-username").value.trim();
+    const password = document.getElementById("login-password").value;
+    const msg = document.getElementById("login-message");
+
+    msg.textContent = "";
+
+    if (!username || !password) {
+        msg.textContent = "Enter username and password.";
+        msg.className = "message error";
+        return;
+    }
+
+    const res = await fetch("/__auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password })
+    });
+
+    const data = await res.json();
+
+    if (!res.ok) {
+        msg.textContent = data.error || "Login failed.";
+        msg.className = "message error";
+        return;
+    }
+
+    location.reload();
+});
+    window.addEventListener("load", () => {
+        document.getElementById("auth-loading").style.display = "none";
+        document.getElementById("auth-box").style.display = "block";
+    });
 </script>
-</body>
-</html>`
+`
 }
+async function handleSignup(request) {
+    const { username, password } = await request.json()
+    const email = `${username}@local.user`
 
-export default {
-  async fetch(request, env) {
-    const url = new URL(request.url)
-    const pathname = url.pathname
-    const cookies = parseCookies(request.headers.get("Cookie") || "")
-    let userId = cookies["userID"]
-    const responseHeaders = new Headers()
-
-    if (!userId) {
-      userId = generateUserId()
-      responseHeaders.append(
-        "Set-Cookie",
-        `userID=${userId}; Max-Age=${60 * 60 * 24 * 365}; Path=/; SameSite=Lax`
-      )
-    }
-
-    const banned = await checkBan(env, userId)
-    if (banned) {
-      for (const [k, v] of responseHeaders.entries()) banned.headers.append(k, v)
-      return banned
-    }
-
-    if (pathname === "/__auth/login" && request.method === "POST") {
-      let body
-      try {
-        body = await request.json()
-      } catch {
-        return new Response(JSON.stringify({ error: "bad_request" }), {
-          status: 400,
-          headers: { "Content-Type": "application/json" }
-        })
-      }
-
-      const username = String(body.username || "").trim()
-      const password = String(body.password || "")
-
-      if (!username || !password) {
-        return new Response(JSON.stringify({ error: "missing_credentials" }), {
-          status: 400,
-          headers: { "Content-Type": "application/json" }
-        })
-      }
-
-      const authRes = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+    const authRes = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
         method: "POST",
         headers: {
-          "Content-Type": "application/json",
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`
+            "Content-Type": "application/json",
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${SUPABASE_ANON_KEY}`
         },
-        body: JSON.stringify({
-          email: `${username}@local.user`,
-          password
-        })
-      })
+        body: JSON.stringify({ email, password })
+    })
 
-      if (!authRes.ok) {
-        return new Response(JSON.stringify({ error: "invalid_credentials" }), {
-          status: 401,
-          headers: { "Content-Type": "application/json" }
+    if (!authRes.ok) {
+        return new Response(JSON.stringify({ error: "Signup failed." }), {
+            status: 400,
+            headers: { "Content-Type": "application/json" }
         })
-      }
+    }
 
-      const authJson = await authRes.json()
-      const user = authJson.user || authJson
-      const userUUID = user.id
-      if (!userUUID) {
-        return new Response(JSON.stringify({ error: "invalid_user" }), {
-          status: 401,
-          headers: { "Content-Type": "application/json" }
-        })
-      }
+    const authJson = await authRes.json()
+    const userUUID = authJson.user?.id
 
-      const profileRes = await fetch(
-        `${SUPABASE_URL}/rest/v1/profiles?select=role,allowed_user_ids&id=eq.${encodeURIComponent(
-          userUUID
-        )}`,
-        {
-          headers: {
+    await fetch(`${SUPABASE_URL}/rest/v1/profiles`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
             apikey: SUPABASE_ANON_KEY,
             Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-            Accept: "application/json"
-          }
-        }
-      )
-
-      if (!profileRes.ok) {
-        return new Response(JSON.stringify({ error: "profile_error" }), {
-          status: 500,
-          headers: { "Content-Type": "application/json" }
+            Prefer: "return=minimal"
+        },
+        body: JSON.stringify({
+            id: userUUID,
+            username,
+            role: "user",
+            allowed_user_ids: []
         })
-      }
+    })
 
-      const profiles = await profileRes.json()
-      const profile = profiles[0]
-
-      if (!profile || profile.role !== "admin") {
-        return new Response(JSON.stringify({ error: "access_denied" }), {
-          status: 403,
-          headers: { "Content-Type": "application/json" }
-        })
-      }
-
-      const allowed = Array.isArray(profile.allowed_user_ids)
-        ? profile.allowed_user_ids.map(String)
-        : []
-
-      if (!allowed.includes(String(userId))) {
-        return new Response(
-          JSON.stringify({
-            error: "device_changed",
-            message: "Please contact sandeors000@gmail.com your device has changed."
-          }),
-          {
-            status: 403,
-            headers: { "Content-Type": "application/json" }
-          }
-        )
-      }
-
-      const token = crypto.randomUUID()
-      sessions.set(token, {
-        userId,
-        userUUID,
-        createdAt: Date.now()
-      })
-
-      responseHeaders.append(
-        "Set-Cookie",
-        `session=${token}; HttpOnly; Secure; Path=/; SameSite=Lax`
-      )
-
-      return new Response(JSON.stringify({ ok: true }), {
-        status: 200,
-        headers: responseHeaders
-      })
-    }
-
-    const sessionToken = cookies["session"]
-    const session = sessionToken ? sessions.get(sessionToken) : null
-
-    if (!session) {
-      const html = loginPageHTML()
-      const res = new Response(html, {
-        status: 200,
-        headers: { "Content-Type": "text/html; charset=UTF-8" }
-      })
-      for (const [k, v] of responseHeaders.entries()) res.headers.append(k, v)
-      return res
-    }
-
-    if (pathname.startsWith("/__api/")) {
-      return new Response(JSON.stringify({ ok: true }), {
+    return new Response(JSON.stringify({ ok: true }), {
         status: 200,
         headers: { "Content-Type": "application/json" }
-      })
-    }
+    })
+}
 
-    let assetPath = pathname
-    if (assetPath === "" || assetPath === "/") {
-      assetPath = `/${userId}/index.html`
-    } else if (assetPath.endsWith("/")) {
-      assetPath = assetPath + "index.html"
-    }
+async function handleLogin(request, userId) {
+    const { username, password } = await request.json()
+    const email = `${username}@local.user`
 
-    const assetKey = assetPath.startsWith("/") ? assetPath.slice(1) : assetPath
-    const mappedKey = assetManifest[assetKey] || assetKey
+    const authRes = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${SUPABASE_ANON_KEY}`
+        },
+        body: JSON.stringify({ email, password })
+    })
 
-    try {
-      const asset = await env.__STATIC_CONTENT.get(mappedKey, { type: "stream" })
-      if (asset) {
-        const res = new Response(asset, {
-          status: 200,
-          headers: { "Content-Type": getMimeType(assetKey) }
+    if (!authRes.ok) {
+        return new Response(JSON.stringify({ error: "Invalid credentials." }), {
+            status: 401,
+            headers: { "Content-Type": "application/json" }
         })
-        for (const [k, v] of responseHeaders.entries()) res.headers.append(k, v)
-        return res
-      }
-      const indexRes = await serveIndex(env, userId)
-      for (const [k, v] of responseHeaders.entries()) indexRes.headers.append(k, v)
-      return indexRes
-    } catch {
-      const indexRes = await serveIndex(env, userId)
-      for (const [k, v] of responseHeaders.entries()) indexRes.headers.append(k, v)
-      return indexRes
     }
-  }
+
+    const authJson = await authRes.json()
+    const userUUID = authJson.user?.id
+
+    const profileRes = await fetch(
+        `${SUPABASE_URL}/rest/v1/profiles?id=eq.${userUUID}&select=role,allowed_user_ids`,
+        {
+            headers: {
+                apikey: SUPABASE_ANON_KEY,
+                Authorization: `Bearer ${SUPABASE_ANON_KEY}`
+            }
+        }
+    )
+
+    const profile = (await profileRes.json())[0]
+
+    if (!profile || profile.role !== "admin") {
+        return new Response(JSON.stringify({ error: "Access denied." }), {
+            status: 403,
+            headers: { "Content-Type": "application/json" }
+        })
+    }
+
+    const allowed = profile.allowed_user_ids?.map(String) || []
+
+    if (!allowed.includes(String(userId))) {
+        return new Response(JSON.stringify({ error: "Device not approved." }), {
+            status: 403,
+            headers: { "Content-Type": "application/json" }
+        })
+    }
+
+    const token = crypto.randomUUID()
+    sessions.set(token, { userUUID, userId })
+
+    return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: {
+            "Content-Type": "application/json",
+            "Set-Cookie": `session=${token}; HttpOnly; Secure; Path=/; SameSite=Lax`
+        }
+    })
+}
+async function handlePostAuth(request, env, userId, responseHeaders) {
+    const url = new URL(request.url)
+    const pathname = url.pathname
+
+    if (pathname.startsWith("/__api/")) {
+        return new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" }
+        })
+    }
+
+    const assetKey = resolveAssetPath(pathname, userId)
+    const asset = await serveStaticAsset(env, assetKey)
+
+    if (asset) {
+        const res = new Response(asset, {
+            status: 200,
+            headers: { "Content-Type": getMimeType(assetKey) }
+        })
+
+        for (const [k, v] of responseHeaders.entries()) {
+            res.headers.append(k, v)
+        }
+
+        return res
+    }
+
+    const fallback = await spaFallback(env, userId)
+
+    for (const [k, v] of responseHeaders.entries()) {
+        fallback.headers.append(k, v)
+    }
+
+    return fallback
+}
+export default {
+    async fetch(request, env) {
+
+        const { userId, headers: responseHeaders } =
+            assignUserIDAndCheckBan(request, env)
+
+        const banned = await checkBan(env, userId)
+        if (banned) return banned
+
+        const url = new URL(request.url)
+
+        if (url.pathname === "/__auth/signup" && request.method === "POST") {
+            return await handleSignup(request)
+        }
+
+        if (url.pathname === "/__auth/login" && request.method === "POST") {
+            return await handleLogin(request, userId)
+        }
+
+        const session = getSession(request)
+        if (!session) {
+            return new Response(loginPageHTML(), {
+                status: 200,
+                headers: { "Content-Type": "text/html; charset=UTF-8" }
+            })
+        }
+
+        return await handlePostAuth(request, env, userId, responseHeaders)
+    }
 }
