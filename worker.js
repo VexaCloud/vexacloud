@@ -389,6 +389,7 @@ document.getElementById("login-button").addEventListener("click", async () => {
         }
 </script>
 </body>
+</html>
 `
 }
 async function handleSignup(request) {
