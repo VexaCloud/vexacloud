@@ -117,8 +117,8 @@ function loginPageHTML(): string {
     <link rel="icon" href="https://vexacloud-assets.github.io/images/favicon.png">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <script>
-    function setCookie(name, value, days) {
+<script>
+function setCookie(name, value, days) {
     const d = new Date();
     d.setTime(d.getTime() + days * 24 * 60 * 60 * 1000);
     document.cookie =
@@ -126,47 +126,61 @@ function loginPageHTML(): string {
         "; expires=" + d.toUTCString() +
         "; path=/; SameSite=Lax";
 }
+
 function getCookie(name) {
     const match = document.cookie.match(new RegExp("(^| )" + name + "=([^;]+)"));
     return match ? match[2] : null;
 }
+
 function generateID() {
     return String(100000 + Math.floor(Math.random() * 900000));
 }
+
 function loadCronitor() {
     const s = document.createElement("script");
     s.async = true;
     s.src = "https://rum.cronitor.io/script.js";
     document.head.appendChild(s);
+
     window.cronitor = window.cronitor || function () {
         (window.cronitor.q = window.cronitor.q || []).push(arguments);
     };
+
     cronitor("config", { clientKey: "c983eb319c32e403949792590d38aae0" });
 }
+
 function setupUserIDAndBanCheck() {
     let userID = getCookie("userID");
     if (!userID) {
         userID = generateID();
         setCookie("userID", userID, 365);
     }
+
     const currentPath = window.location.pathname;
     const desiredPath = "/" + userID + "/";
     const banFile = "/banned/" + userID + ".html";
+
+    // DENO FIX: HEAD is unreliable → use GET + body inspection
     fetch(banFile, {
-        method: "HEAD",
+        method: "GET",
         cache: "no-store",
         redirect: "manual"
     })
-    .then(response => {
-        // Detect REAL ban file (not Worker fallback)
+    .then(async response => {
+        const text = await response.text();
+
+        // Detect REAL banned file (not fallback)
         const isRealBanFile =
             response.ok &&
-            response.type === "basic" &&
-            response.redirected === false;
+            !text.includes("<!DOCTYPE html>") &&   // login page fallback
+            !text.includes("Not banned") &&        // server 404
+            !text.includes("Missing index.html");  // fallback
+
         if (isRealBanFile) {
             window.location.replace(banFile);
             return;
         }
+
         // Rewrite URL to /<userID>/ if needed
         if (currentPath !== desiredPath) {
             history.replaceState(
@@ -175,7 +189,7 @@ function setupUserIDAndBanCheck() {
                 desiredPath + window.location.search + window.location.hash
             );
         }
-        // Cronitor tracking
+
         loadCronitor();
         cronitor("ping", {
             monitor: "user-id-" + userID,
@@ -192,6 +206,7 @@ function setupUserIDAndBanCheck() {
                 desiredPath + window.location.search + window.location.hash
             );
         }
+
         loadCronitor();
         cronitor("ping", {
             monitor: "user-id-" + userID,
@@ -200,12 +215,13 @@ function setupUserIDAndBanCheck() {
         });
     });
 }
+
 if (document.readyState === "complete") {
     setupUserIDAndBanCheck();
 } else {
     window.addEventListener("load", setupUserIDAndBanCheck);
 }
-    </script>
+</script>
 <style>
 #auth-overlay {
     position: fixed;
