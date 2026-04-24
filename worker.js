@@ -534,6 +534,23 @@ async function handlePostAuth(request, env, userId, responseHeaders) {
     const url = new URL(request.url)
     const pathname = url.pathname
 
+        // --- FIX: Return real 404 for missing banned files ---
+    if (pathname.startsWith("/banned/")) {
+        const key = pathname.slice(1); // remove leading slash
+        const mapped = assetManifest[key] || key;
+        const file = await env.__STATIC_CONTENT.get(mapped, { type: "stream" });
+
+        if (!file) {
+            // Important: return REAL 404 so browser knows ban file does NOT exist
+            return new Response("Not banned", { status: 404 });
+        }
+
+        return new Response(file, {
+            status: 200,
+            headers: { "Content-Type": "text/html; charset=UTF-8" }
+        });
+    }
+
     if (pathname.startsWith("/__api/")) {
         return new Response(JSON.stringify({ ok: true }), {
             status: 200,
