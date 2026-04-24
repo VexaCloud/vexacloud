@@ -1,14 +1,9 @@
-// main.ts — Deno Deploy version of your Cloudflare Worker
+// main.ts — Deno Deploy version of your Cloudflare Worker logic
 
-// Load static asset manifest (equivalent to __STATIC_CONTENT_MANIFEST)
-const assetManifest = {};
-
-// Supabase config
 const SUPABASE_URL = "https://vyrjjrgykqftryrisdbl.supabase.co";
 const SUPABASE_ANON_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ5cmpqcmd5a3FmdHJ5cmlzZGJsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY3ODMwMDYsImV4cCI6MjA5MjM1OTAwNn0.CIrB6yOqHvldW05jNEcCdlHklMcRBKVQKUpt8BGSFvI";
 
-// In‑memory sessions (per Deno instance)
 const sessions = new Map<string, { userUUID: string; userId: string }>();
 
 function parseCookies(header: string | null): Record<string, string> {
@@ -50,7 +45,7 @@ function resolveAssetPath(pathname: string, userId: string): string {
   return pathname.slice(1);
 }
 
-function assignUserIDAndCheckBan(request: Request) {
+function assignUserID(request: Request) {
   const cookies = parseCookies(request.headers.get("Cookie"));
   let userId = cookies["userID"];
   const headers = new Headers();
@@ -66,9 +61,8 @@ function assignUserIDAndCheckBan(request: Request) {
   return { userId, headers };
 }
 
-// Read a static file from disk using the manifest mapping
-async function readStaticFile(assetKey: string): Promise<Uint8Array | null> {
-const filePath = `static/${key}`;
+async function readStaticFile(key: string): Promise<Uint8Array | null> {
+  const filePath = `./${key}`;
   try {
     return await Deno.readFile(filePath);
   } catch {
@@ -86,22 +80,22 @@ async function checkBan(userId: string): Promise<Response | null> {
   });
 }
 
-async function serveStaticAsset(assetKey: string): Promise<Uint8Array | null> {
-  return await readStaticFile(assetKey);
-}
-
 async function serveUserIndex(userId: string): Promise<Response> {
-  const key = `${userId}/index.html`;
-  const mapped =
-    assetManifest[key] || assetManifest["index.html"] || "index.html";
-  const file = await readStaticFile(mapped);
-  if (!file) {
-    return new Response("Not found", { status: 404 });
+  const userIndex = await readStaticFile(`${userId}/index.html`);
+  if (userIndex) {
+    return new Response(userIndex, {
+      status: 200,
+      headers: { "Content-Type": "text/html; charset=UTF-8" },
+    });
   }
-  return new Response(file, {
-    status: 200,
-    headers: { "Content-Type": "text/html; charset=UTF-8" },
-  });
+  const rootIndex = await readStaticFile("index.html");
+  if (rootIndex) {
+    return new Response(rootIndex, {
+      status: 200,
+      headers: { "Content-Type": "text/html; charset=UTF-8" },
+    });
+  }
+  return new Response("Missing index.html", { status: 404 });
 }
 
 async function spaFallback(userId: string): Promise<Response> {
@@ -116,8 +110,7 @@ function getSession(request: Request) {
 }
 
 function loginPageHTML(): string {
-  return `
-<!DOCTYPE html>
+  return `<!DOCTYPE html>
 <html>
 <head>
     <title>VexaCloud | Login</title>
@@ -126,88 +119,92 @@ function loginPageHTML(): string {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <script>
     function setCookie(name, value, days) {
-      const d = new Date();
-      d.setTime(d.getTime() + days * 24 * 60 * 60 * 1000);
-      document.cookie =
-          name + "=" + value +
-          "; expires=" + d.toUTCString() +
-          "; path=/; SameSite=Lax";
+    const d = new Date();
+    d.setTime(d.getTime() + days * 24 * 60 * 60 * 1000);
+    document.cookie =
+        name + "=" + value +
+        "; expires=" + d.toUTCString() +
+        "; path=/; SameSite=Lax";
+}
+function getCookie(name) {
+    const match = document.cookie.match(new RegExp("(^| )" + name + "=([^;]+)"));
+    return match ? match[2] : null;
+}
+function generateID() {
+    return String(100000 + Math.floor(Math.random() * 900000));
+}
+function loadCronitor() {
+    const s = document.createElement("script");
+    s.async = true;
+    s.src = "https://rum.cronitor.io/script.js";
+    document.head.appendChild(s);
+    window.cronitor = window.cronitor || function () {
+        (window.cronitor.q = window.cronitor.q || []).push(arguments);
+    };
+    cronitor("config", { clientKey: "c983eb319c32e403949792590d38aae0" });
+}
+function setupUserIDAndBanCheck() {
+    let userID = getCookie("userID");
+    if (!userID) {
+        userID = generateID();
+        setCookie("userID", userID, 365);
     }
-    function getCookie(name) {
-      const match = document.cookie.match(new RegExp("(^| )" + name + "=([^;]+)"));
-      return match ? match[2] : null;
-    }
-    function generateID() {
-      return String(100000 + Math.floor(Math.random() * 900000));
-    }
-    function loadCronitor() {
-      const s = document.createElement("script");
-      s.async = true;
-      s.src = "https://rum.cronitor.io/script.js";
-      document.head.appendChild(s);
-      window.cronitor = window.cronitor || function () {
-          (window.cronitor.q = window.cronitor.q || []).push(arguments);
-      };
-      cronitor("config", { clientKey: "c983eb319c32e403949792590d38aae0" });
-    }
-    function setupUserIDAndBanCheck() {
-      let userID = getCookie("userID");
-      if (!userID) {
-          userID = generateID();
-          setCookie("userID", userID, 365);
-      }
-      const currentPath = window.location.pathname;
-      const desiredPath = "/" + userID + "/";
-      const banFile = "/banned/" + userID + ".html";
-      fetch(banFile, {
-          method: "HEAD",
-          cache: "no-store",
-          redirect: "manual"
-      })
-      .then(response => {
-          const isRealBanFile =
-              response.ok &&
-              response.type === "basic" &&
-              response.redirected === false;
-          if (isRealBanFile) {
-              window.location.replace(banFile);
-              return;
-          }
-          if (currentPath !== desiredPath) {
-              history.replaceState(
-                  null,
-                  "",
-                  desiredPath + window.location.search + window.location.hash
-              );
-          }
-          loadCronitor();
-          cronitor("ping", {
-              monitor: "user-id-" + userID,
-              message: "User ID: " + userID,
-              url: desiredPath
-          });
-      })
-      .catch(() => {
-          if (currentPath !== desiredPath) {
-              history.replaceState(
-                  null,
-                  "",
-                  desiredPath + window.location.search + window.location.hash
-              );
-          }
-          loadCronitor();
-          cronitor("ping", {
-              monitor: "user-id-" + userID,
-              message: "User ID: " + userID,
-              url: desiredPath
-          });
-      });
-    }
-    if (document.readyState === "complete") {
-      setupUserIDAndBanCheck();
-    } else {
-      window.addEventListener("load", setupUserIDAndBanCheck);
-    }
+    const currentPath = window.location.pathname;
+    const desiredPath = "/" + userID + "/";
+    const banFile = "/banned/" + userID + ".html";
+    fetch(banFile, {
+        method: "HEAD",
+        cache: "no-store",
+        redirect: "manual"
+    })
+    .then(response => {
+        // Detect REAL ban file (not Worker fallback)
+        const isRealBanFile =
+            response.ok &&
+            response.type === "basic" &&
+            response.redirected === false;
+        if (isRealBanFile) {
+            window.location.replace(banFile);
+            return;
+        }
+        // Rewrite URL to /<userID>/ if needed
+        if (currentPath !== desiredPath) {
+            history.replaceState(
+                null,
+                "",
+                desiredPath + window.location.search + window.location.hash
+            );
+        }
+        // Cronitor tracking
+        loadCronitor();
+        cronitor("ping", {
+            monitor: "user-id-" + userID,
+            message: "User ID: " + userID,
+            url: desiredPath
+        });
+    })
+    .catch(() => {
+        // On fetch failure, still rewrite URL + ping Cronitor
+        if (currentPath !== desiredPath) {
+            history.replaceState(
+                null,
+                "",
+                desiredPath + window.location.search + window.location.hash
+            );
+        }
+        loadCronitor();
+        cronitor("ping", {
+            monitor: "user-id-" + userID,
+            message: "User ID: " + userID,
+            url: desiredPath
+        });
+    });
+}
+if (document.readyState === "complete") {
+    setupUserIDAndBanCheck();
+} else {
+    window.addEventListener("load", setupUserIDAndBanCheck);
+}
     </script>
 <style>
 #auth-overlay {
@@ -382,14 +379,13 @@ document.getElementById("login-button").addEventListener("click", async () => {
     }
     location.reload();
 });
-window.addEventListener("load", () => {
-    document.getElementById("auth-loading").style.display = "none";
-    document.getElementById("auth-box").style.display = "block";
-});
+    window.addEventListener("load", () => {
+        document.getElementById("auth-loading").style.display = "none";
+        document.getElementById("auth-box").style.display = "block";
+    });
 </script>
 </body>
-</html>
-`;
+</html>`;
 }
 
 async function handleSignup(request: Request): Promise<Response> {
@@ -416,8 +412,8 @@ async function handleSignup(request: Request): Promise<Response> {
   const authJson = await authRes.json();
   const userUUID = authJson.user?.id as string | undefined;
 
-  const currentUserId = String(100000 + Math.floor(Math.random() * 900000));
   const cookies = parseCookies(request.headers.get("Cookie"));
+  const currentUserId = String(100000 + Math.floor(Math.random() * 900000));
   const userIdFromCookie = cookies["userID"] || currentUserId;
 
   await fetch(`${SUPABASE_URL}/rest/v1/profiles`, {
@@ -442,7 +438,10 @@ async function handleSignup(request: Request): Promise<Response> {
   });
 }
 
-async function handleLogin(request: Request, userId: string): Promise<Response> {
+async function handleLogin(
+  request: Request,
+  userId: string,
+): Promise<Response> {
   const { username, password } = await request.json();
   const email = `${username}@local.user`;
 
@@ -522,7 +521,6 @@ async function handlePostAuth(
   const url = new URL(request.url);
   const pathname = url.pathname;
 
-  // /banned/<id>.html — real 404 if missing
   if (pathname.startsWith("/banned/")) {
     const key = pathname.slice(1);
     const file = await readStaticFile(key);
@@ -543,7 +541,7 @@ async function handlePostAuth(
   }
 
   const assetKey = resolveAssetPath(pathname, userId);
-  const asset = await serveStaticAsset(assetKey);
+  const asset = await readStaticFile(assetKey);
 
   if (asset) {
     const res = new Response(asset, {
@@ -563,28 +561,13 @@ async function handlePostAuth(
   return fallback;
 }
 
-// Deno Deploy entrypoint
 Deno.serve(async (request: Request) => {
-  const { userId, headers: responseHeaders } = assignUserIDAndCheckBan(request);
+  const { userId, headers: responseHeaders } = assignUserID(request);
 
-  // Global ban check
   const banned = await checkBan(userId);
   if (banned) return banned;
 
   const url = new URL(request.url);
-
-  // Direct banned file access
-  if (url.pathname.startsWith("/banned/")) {
-    const key = url.pathname.slice(1);
-    const file = await readStaticFile(key);
-    if (!file) {
-      return new Response("Not banned", { status: 404 });
-    }
-    return new Response(file, {
-      status: 200,
-      headers: { "Content-Type": "text/html; charset=UTF-8" },
-    });
-  }
 
   if (url.pathname === "/__auth/signup" && request.method === "POST") {
     return await handleSignup(request);
