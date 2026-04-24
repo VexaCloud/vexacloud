@@ -1,9 +1,25 @@
 import manifestJSON from "__STATIC_CONTENT_MANIFEST"
 
 const assetManifest = JSON.parse(manifestJSON)
-const sessions = new Map()
 const SUPABASE_URL = "https://vyrjjrgykqftryrisdbl.supabase.co"
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ5cmpqcmd5a3FmdHJ5cmlzZGJsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY3ODMwMDYsImV4cCI6MjA5MjM1OTAwNn0.CIrB6yOqHvldW05jNEcCdlHklMcRBKVQKUpt8BGSFvI"
+const sessions = new Map()
+
+function parseCookies(header) {
+  const cookies = {}
+  if (!header) return cookies
+  const parts = header.split(";")
+  for (const part of parts) {
+    const [k, ...v] = part.trim().split("=")
+    if (!k) continue
+    cookies[decodeURIComponent(k.trim())] = decodeURIComponent(v.join("=").trim())
+  }
+  return cookies
+}
+
+function generateUserId() {
+  return String(100000 + Math.floor(Math.random() * 900000))
+}
 
 function getMimeType(path) {
   const ext = path.split(".").pop().toLowerCase()
@@ -37,119 +53,180 @@ async function serveIndex(env) {
   })
 }
 
-function serveLoginPage() {
-  const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>VexaCloud | User</title>
-<style>
-#auth-overlay{position:fixed;inset:0;background:#0b1020;display:flex;justify-content:center;align-items:center;font-family:Arial,sans-serif;color:#f5f5f5;z-index:2147483647}
-#auth-loading{display:flex;flex-direction:column;align-items:center;gap:20px}
-.spinner{width:44px;height:44px;border:4px solid #1e2a45;border-top-color:#4f8cff;border-radius:50%;animation:spin .8s linear infinite}
-#auth-box{display:none;width:100%;max-width:420px}
-.container{background:#151a2b;padding:24px;border-radius:8px;box-shadow:0 0 20px rgba(0,0,0,.4)}
-h1{text-align:center;margin-bottom:16px}
-.tabs{display:flex;margin-bottom:16px;border-bottom:1px solid #333}
-.tab{flex:1;text-align:center;padding:8px;cursor:pointer;color:#aaa}
-.tab.active{border-bottom:2px solid #4f8cff;color:#fff;font-weight:bold}
-.tab-content{display:none}
-.tab-content.active{display:block}
-label{display:block;margin:10px 0 4px;font-size:14px}
-input{width:100%;padding:8px;border:1px solid #333;border-radius:4px;background:#0f1422;color:#f5f5f5;box-sizing:border-box}
-button{margin-top:16px;width:100%;padding:10px;background:#4f8cff;color:#fff;border:none;border-radius:4px;cursor:pointer}
-button:hover{background:#3a6fd1}
-.message{margin-top:10px;min-height:18px;font-size:14px}
-.error{color:#ff6b6b}
-.success{color:#4cd964}
-@keyframes spin{to{transform:rotate(360deg)}}
-</style>
-</head>
-<body>
-<script>
-${loginScript()}
-</script>
-</body>
-</html>`
-  return new Response(html, {
-    headers: {
-      "Content-Type": "text/html; charset=UTF-8",
-      "Content-Security-Policy":
-        "default-src 'self'; script-src 'self' https://unpkg.com https://rum.cronitor.io 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co https://rum.cronitor.io; img-src 'self' data:; frame-ancestors 'none';"
-    }
+async function checkBan(env, userId) {
+  const key = assetManifest[`banned/${userId}.html`] || `banned/${userId}.html`
+  const asset = await env.__STATIC_CONTENT.get(key, { type: "stream" })
+  if (!asset) return null
+  return new Response(asset, {
+    status: 200,
+    headers: { "Content-Type": "text/html; charset=UTF-8" }
   })
-}
-
-function loginScript() {
-  return `(async function(){
-    let sessionToken = window.__vexaSession
-    if(sessionToken){
-      const r = await fetch("/__auth/check",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:sessionToken})})
-      if(r.ok){window.location.href="/";return}
-    }
-    const SUPABASE_URL="${SUPABASE_URL}"
-    const SUPABASE_ANON_KEY="${SUPABASE_ANON_KEY}"
-    await new Promise((res,rej)=>{const s=document.createElement("script");s.src="https://unpkg.com/@supabase/supabase-js@2";s.onload=res;s.onerror=rej;document.head.appendChild(s)})
-    const supabase=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY)
-    const overlay=document.createElement("div")
-    overlay.id="auth-overlay"
-    overlay.innerHTML='<div id="auth-loading"><div style="font-size:24px;font-weight:bold;color:#4f8cff">VexaCloud</div><div class="spinner"></div><div>Loading secure session...</div></div><div id="auth-box" class="container"><h1>VexaCloud | User</h1><div class="tabs"><div class="tab" data-tab="signup">Create Account</div><div class="tab active" data-tab="login">Log In</div></div><div id="signup" class="tab-content"><label>Username</label><input type="text" id="signup-username"><label>Password</label><input type="password" id="signup-password"><button id="signup-button">Create Account</button><div id="signup-message" class="message"></div></div><div id="login" class="tab-content active"><label>Username</label><input type="text" id="login-username"><label>Password</label><input type="password" id="login-password"><button id="login-button">Log In</button><div id="login-message" class="message"></div></div></div>'
-    document.body.appendChild(overlay)
-    document.getElementById("auth-loading").style.display="none"
-    document.getElementById("auth-box").style.display="block"
-    overlay.querySelectorAll(".tab").forEach(t=>{t.onclick=()=>{overlay.querySelectorAll(".tab").forEach(x=>x.classList.remove("active"));overlay.querySelectorAll(".tab-content").forEach(x=>x.classList.remove("active"));t.classList.add("active");overlay.querySelector("#"+t.dataset.tab).classList.add("active")}})
-    overlay.querySelector("#signup-button").onclick=async()=>{const msg=overlay.querySelector("#signup-message");const u=overlay.querySelector("#signup-username").value.trim();const p=overlay.querySelector("#signup-password").value;msg.textContent="";msg.className="message";try{const{data,error}=await supabase.auth.signUp({email:u+"@local.user",password:p});if(error)throw error;await supabase.from("profiles").insert({id:data.user.id,username:u,role:"user"});msg.textContent="Access request sent — pending approval";msg.classList.add("success")}catch(e){msg.textContent=e.message||"Signup failed";msg.classList.add("error")}}
-    overlay.querySelector("#login-button").onclick=async()=>{const msg=overlay.querySelector("#login-message");const u=overlay.querySelector("#login-username").value.trim();const p=overlay.querySelector("#login-password").value;msg.textContent="";msg.className="message";try{const{data,error}=await supabase.auth.signInWithPassword({email:u+"@local.user",password:p});if(error)throw error;const{data:profile,error:pErr}=await supabase.from("profiles").select("role").eq("username",u).single();if(pErr||!profile)throw new Error("Profile not approved.");if(profile.role!=="admin")throw new Error("Access Denied — pending admin approval");const r=await fetch("/__auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({})});const j=await r.json();window.__vexaSession=j.token;msg.textContent="Success — loading...";msg.classList.add("success");setTimeout(()=>window.location.href="/",600)}catch(e){msg.textContent=e.message||"Login failed";msg.classList.add("error")}}
-  })()`
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
     const pathname = url.pathname
+    const cookies = parseCookies(request.headers.get("Cookie") || "")
+    let userId = cookies["userID"]
+    const headers = new Headers()
 
-    if (pathname === "/__auth/login" && request.method === "POST") {
-      const token = crypto.randomUUID()
-      sessions.set(token, Date.now())
-      return new Response(JSON.stringify({ token }), { status: 200, headers: { "Content-Type": "application/json" } })
+    if (!userId) {
+      userId = generateUserId()
+      headers.append(
+        "Set-Cookie",
+        `userID=${encodeURIComponent(userId)}; Max-Age=${60 * 60 * 24 * 365}; Path=/; SameSite=Lax`
+      )
     }
 
-    if (pathname === "/__auth/check" && request.method === "POST") {
-      const body = await request.json()
-      if (sessions.has(body.token)) return new Response("ok", { status: 200 })
-      return new Response("no", { status: 401 })
+    const bannedResponse = await checkBan(env, userId)
+    if (bannedResponse) {
+      for (const [k, v] of headers.entries()) bannedResponse.headers.append(k, v)
+      return bannedResponse
+    }
+
+    if (pathname === "/__auth/login" && request.method === "POST") {
+      let body
+      try {
+        body = await request.json()
+      } catch {
+        return new Response(JSON.stringify({ error: "bad_request" }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" }
+        })
+      }
+      const username = String(body.username || "").trim()
+      const password = String(body.password || "")
+      if (!username || !password) {
+        return new Response(JSON.stringify({ error: "missing_credentials" }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" }
+        })
+      }
+
+      const authRes = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`
+        },
+        body: JSON.stringify({
+          email: `${username}@local.user`,
+          password
+        })
+      })
+
+      if (!authRes.ok) {
+        return new Response(JSON.stringify({ error: "invalid_credentials" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" }
+        })
+      }
+
+      const authJson = await authRes.json()
+      const user = authJson.user || authJson
+      const userUUID = user.id
+      if (!userUUID) {
+        return new Response(JSON.stringify({ error: "invalid_user" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" }
+        })
+      }
+
+      const profileRes = await fetch(
+        `${SUPABASE_URL}/rest/v1/profiles?select=role,allowed_user_ids&id=eq.${encodeURIComponent(
+          userUUID
+        )}`,
+        {
+          headers: {
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+            Accept: "application/json"
+          }
+        }
+      )
+
+      if (!profileRes.ok) {
+        return new Response(JSON.stringify({ error: "profile_error" }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" }
+        })
+      }
+
+      const profiles = await profileRes.json()
+      const profile = profiles[0]
+      if (!profile || profile.role !== "admin") {
+        return new Response(JSON.stringify({ error: "access_denied" }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" }
+        })
+      }
+
+      const allowed = Array.isArray(profile.allowed_user_ids)
+        ? profile.allowed_user_ids.map(String)
+        : []
+
+      if (!allowed.includes(String(userId))) {
+        return new Response(
+          JSON.stringify({
+            error: "device_changed",
+            message: "Please contact sandeors000@gmail.com your device has changed."
+          }),
+          {
+            status: 403,
+            headers: { "Content-Type": "application/json" }
+          }
+        )
+      }
+
+      const token = crypto.randomUUID()
+      sessions.set(token, { userId, createdAt: Date.now() })
+
+      return new Response(JSON.stringify({ token }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      })
     }
 
     if (pathname.startsWith("/download/")) {
       const file = pathname.replace("/download/", "")
       const key = assetManifest[file] || file
       const asset = await env.__STATIC_CONTENT.get(key, { type: "stream" })
-      if (!asset) return new Response("File not found", { status: 404 })
+      if (!asset) {
+        const res = new Response("File not found", { status: 404 })
+        for (const [k, v] of headers.entries()) res.headers.append(k, v)
+        return res
+      }
       const filename = file.split("/").pop() || "download"
-      return new Response(asset, {
+      const res = new Response(asset, {
         headers: {
           "Content-Type": "application/octet-stream",
           "Content-Disposition": `attachment; filename="${filename}"`
         }
       })
+      for (const [k, v] of headers.entries()) res.headers.append(k, v)
+      return res
     }
 
     if (pathname.startsWith("/banned/")) {
       const key = assetManifest[pathname.slice(1)] || pathname.slice(1)
       const asset = await env.__STATIC_CONTENT.get(key, { type: "stream" })
-      if (!asset) return new Response("Not Found", { status: 404 })
-      return new Response(asset, {
+      if (!asset) {
+        const res = new Response("Not Found", { status: 404 })
+        for (const [k, v] of headers.entries()) res.headers.append(k, v)
+        return res
+      }
+      const res = new Response(asset, {
         status: 200,
         headers: { "Content-Type": getMimeType(key) }
       })
+      for (const [k, v] of headers.entries()) res.headers.append(k, v)
+      return res
     }
 
-    const token = request.headers.get("X-Vexa-Session")
-    if (!token || !sessions.has(token)) return serveLoginPage()
-
     let assetPath = pathname
-    if (assetPath === "" || assetPath === "/") assetPath = "/index.html"
+    if (assetPath === "" || assetPath === "/") assetPath = `/${userId}/`
     if (assetPath.endsWith("/")) assetPath += "index.html"
     const assetKey = assetPath.slice(1)
     const mappedKey = assetManifest[assetKey] || assetKey
@@ -157,14 +234,20 @@ export default {
     try {
       const asset = await env.__STATIC_CONTENT.get(mappedKey, { type: "stream" })
       if (asset) {
-        return new Response(asset, {
+        const res = new Response(asset, {
           status: 200,
           headers: { "Content-Type": getMimeType(assetKey) }
         })
+        for (const [k, v] of headers.entries()) res.headers.append(k, v)
+        return res
       }
-      return await serveIndex(env)
+      const res = await serveIndex(env)
+      for (const [k, v] of headers.entries()) res.headers.append(k, v)
+      return res
     } catch {
-      return await serveIndex(env)
+      const res = await serveIndex(env)
+      for (const [k, v] of headers.entries()) res.headers.append(k, v)
+      return res
     }
   }
 }
