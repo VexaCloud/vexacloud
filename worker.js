@@ -593,6 +593,21 @@ export default {
 
         const url = new URL(request.url)
 
+if (url.pathname.startsWith("/banned/")) {
+    const key = url.pathname.slice(1);
+    const mapped = assetManifest[key] || key;
+    const file = await env.__STATIC_CONTENT.get(mapped, { type: "stream" });
+
+    if (!file) {
+        return new Response("Not banned", { status: 404 });
+    }
+
+    return new Response(file, {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=UTF-8" }
+    });
+}
+        
         if (url.pathname === "/__auth/signup" && request.method === "POST") {
             return await handleSignup(request)
         }
