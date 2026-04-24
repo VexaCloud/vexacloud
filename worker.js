@@ -1,8 +1,12 @@
 import manifestJSON from "__STATIC_CONTENT_MANIFEST"
 
 const assetManifest = JSON.parse(manifestJSON)
+
+// Supabase config
 const SUPABASE_URL = "https://vyrjjrgykqftryrisdbl.supabase.co"
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ5cmpqcmd5a3FmdHJ5cmlzZGJsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY3ODMwMDYsImV4cCI6MjA5MjM1OTAwNn0.CIrB6yOqHvldW05jNEcCdlHklMcRBKVQKUpt8BGSFvI"
+
+// In-memory session store (Worker lifetime only)
 const sessions = new Map()
 
 function parseCookies(header) {
@@ -69,22 +73,25 @@ export default {
     const pathname = url.pathname
     const cookies = parseCookies(request.headers.get("Cookie") || "")
     let userId = cookies["userID"]
-    const headers = new Headers()
+    const responseHeaders = new Headers()
 
+    // Ensure device ID cookie exists (only cookie we use)
     if (!userId) {
       userId = generateUserId()
-      headers.append(
+      responseHeaders.append(
         "Set-Cookie",
         `userID=${encodeURIComponent(userId)}; Max-Age=${60 * 60 * 24 * 365}; Path=/; SameSite=Lax`
       )
     }
 
+    // Ban check based on device ID
     const bannedResponse = await checkBan(env, userId)
     if (bannedResponse) {
-      for (const [k, v] of headers.entries()) bannedResponse.headers.append(k, v)
+      for (const [k, v] of responseHeaders.entries()) bannedResponse.headers.append(k, v)
       return bannedResponse
     }
 
+    // Auth: login endpoint (username + password + device ID in allowed_user_ids)
     if (pathname === "/__auth/login" && request.method === "POST") {
       let body
       try {
@@ -95,6 +102,7 @@ export default {
           headers: { "Content-Type": "application/json" }
         })
       }
+
       const username = String(body.username || "").trim()
       const password = String(body.password || "")
       if (!username || !password) {
@@ -104,6 +112,7 @@ export default {
         })
       }
 
+      // Supabase password login (email derived from username)
       const authRes = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
         method: "POST",
         headers: {
@@ -134,6 +143,7 @@ export default {
         })
       }
 
+      // Fetch profile: role + allowed_user_ids
       const profileRes = await fetch(
         `${SUPABASE_URL}/rest/v1/profiles?select=role,allowed_user_ids&id=eq.${encodeURIComponent(
           userUUID
@@ -167,6 +177,7 @@ export default {
         ? profile.allowed_user_ids.map(String)
         : []
 
+      // Device ID must be in allowed_user_ids
       if (!allowed.includes(String(userId))) {
         return new Response(
           JSON.stringify({
@@ -180,8 +191,13 @@ export default {
         )
       }
 
+      // All checks passed: create in-memory session token
       const token = crypto.randomUUID()
-      sessions.set(token, { userId, createdAt: Date.now() })
+      sessions.set(token, {
+        userId,
+        userUUID,
+        createdAt: Date.now()
+      })
 
       return new Response(JSON.stringify({ token }), {
         status: 200,
@@ -189,39 +205,41 @@ export default {
       })
     }
 
-    if (pathname.startsWith("/download/")) {
-      const file = pathname.replace("/download/", "")
-      const key = assetManifest[file] || file
-      const asset = await env.__STATIC_CONTENT.get(key, { type: "stream" })
-      if (!asset) {
-        const res = new Response("File not found", { status: 404 })
-        for (const [k, v] of headers.entries()) res.headers.append(k, v)
-        return res
+    // Example protected API route (requires X-Vexa-Session)
+    if (pathname.startsWith("/__api/")) {
+      const sessionToken = request.headers.get("X-Vexa-Session") || ""
+      const session = sessions.get(sessionToken)
+      if (!session) {
+        return new Response(JSON.stringify({ error: "unauthorized" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" }
+        })
       }
-      const filename = file.split("/").pop() || "download"
-      const res = new Response(asset, {
-        headers: {
-          "Content-Type": "application/octet-stream",
-          "Content-Disposition": `attachment; filename="${filename}"`
-        }
+
+      // At this point, you know:
+      // - session.userId (device ID)
+      // - session.userUUID (Supabase user)
+      // Implement your API logic here as needed.
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
       })
-      for (const [k, v] of headers.entries()) res.headers.append(k, v)
-      return res
     }
 
+    // Static/bundled assets + SPA fallback
     if (pathname.startsWith("/banned/")) {
       const key = assetManifest[pathname.slice(1)] || pathname.slice(1)
       const asset = await env.__STATIC_CONTENT.get(key, { type: "stream" })
       if (!asset) {
         const res = new Response("Not Found", { status: 404 })
-        for (const [k, v] of headers.entries()) res.headers.append(k, v)
+        for (const [k, v] of responseHeaders.entries()) res.headers.append(k, v)
         return res
       }
       const res = new Response(asset, {
         status: 200,
         headers: { "Content-Type": getMimeType(key) }
       })
-      for (const [k, v] of headers.entries()) res.headers.append(k, v)
+      for (const [k, v] of responseHeaders.entries()) res.headers.append(k, v)
       return res
     }
 
@@ -238,15 +256,15 @@ export default {
           status: 200,
           headers: { "Content-Type": getMimeType(assetKey) }
         })
-        for (const [k, v] of headers.entries()) res.headers.append(k, v)
+        for (const [k, v] of responseHeaders.entries()) res.headers.append(k, v)
         return res
       }
       const res = await serveIndex(env)
-      for (const [k, v] of headers.entries()) res.headers.append(k, v)
+      for (const [k, v] of responseHeaders.entries()) res.headers.append(k, v)
       return res
     } catch {
       const res = await serveIndex(env)
-      for (const [k, v] of headers.entries()) res.headers.append(k, v)
+      for (const [k, v] of responseHeaders.entries()) res.headers.append(k, v)
       return res
     }
   }
