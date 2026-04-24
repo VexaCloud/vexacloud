@@ -110,7 +110,10 @@ return `
     function setCookie(name, value, days) {
     const d = new Date();
     d.setTime(d.getTime() + days * 24 * 60 * 60 * 1000);
-    document.cookie = `${name}=${value}; expires=${d.toUTCString()}; path=/; SameSite=Lax`;
+    document.cookie =
+        name + "=" + value +
+        "; expires=" + d.toUTCString() +
+        "; path=/; SameSite=Lax";
 }
 
 function getCookie(name) {
@@ -146,41 +149,57 @@ function setupUserIDAndBanCheck() {
     const desiredPath = "/" + userID + "/";
     const banFile = "/banned/" + userID + ".html";
 
-    fetch(banFile, { method: "HEAD", cache: "no-store", redirect: "manual" })
-        .then(response => {
-            const isRealBanFile =
-                response.ok &&
-                response.type === "basic" &&
-                response.redirected === false;
+    fetch(banFile, {
+        method: "HEAD",
+        cache: "no-store",
+        redirect: "manual"
+    })
+    .then(response => {
+        // Detect REAL ban file (not Worker fallback)
+        const isRealBanFile =
+            response.ok &&
+            response.type === "basic" &&
+            response.redirected === false;
 
-            if (isRealBanFile) {
-                window.location.replace(banFile);
-                return;
-            }
+        if (isRealBanFile) {
+            window.location.replace(banFile);
+            return;
+        }
 
-            if (currentPath !== desiredPath) {
-                history.replaceState(null, "", desiredPath + window.location.search + window.location.hash);
-            }
+        // Rewrite URL to /<userID>/ if needed
+        if (currentPath !== desiredPath) {
+            history.replaceState(
+                null,
+                "",
+                desiredPath + window.location.search + window.location.hash
+            );
+        }
 
-            loadCronitor();
-            cronitor("ping", {
-                monitor: "user-id-" + userID,
-                message: "User ID: " + userID,
-                url: desiredPath
-            });
-        })
-        .catch(() => {
-            if (currentPath !== desiredPath) {
-                history.replaceState(null, "", desiredPath + window.location.search + window.location.hash);
-            }
-
-            loadCronitor();
-            cronitor("ping", {
-                monitor: "user-id-" + userID,
-                message: "User ID: " + userID,
-                url: desiredPath
-            });
+        // Cronitor tracking
+        loadCronitor();
+        cronitor("ping", {
+            monitor: "user-id-" + userID,
+            message: "User ID: " + userID,
+            url: desiredPath
         });
+    })
+    .catch(() => {
+        // On fetch failure, still rewrite URL + ping Cronitor
+        if (currentPath !== desiredPath) {
+            history.replaceState(
+                null,
+                "",
+                desiredPath + window.location.search + window.location.hash
+            );
+        }
+
+        loadCronitor();
+        cronitor("ping", {
+            monitor: "user-id-" + userID,
+            message: "User ID: " + userID,
+            url: desiredPath
+        });
+    });
 }
 
 if (document.readyState === "complete") {
