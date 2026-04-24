@@ -1,8 +1,7 @@
 // main.ts — Deno Deploy version of your Cloudflare Worker
 
 // Load static asset manifest (equivalent to __STATIC_CONTENT_MANIFEST)
-const manifestJSON = await Deno.readTextFile("static-manifest.json");
-const assetManifest: Record<string, string> = JSON.parse(manifestJSON);
+const assetManifest = {};
 
 // Supabase config
 const SUPABASE_URL = "https://vyrjjrgykqftryrisdbl.supabase.co";
@@ -69,8 +68,7 @@ function assignUserIDAndCheckBan(request: Request) {
 
 // Read a static file from disk using the manifest mapping
 async function readStaticFile(assetKey: string): Promise<Uint8Array | null> {
-  const mapped = assetManifest[assetKey] || assetKey;
-  const filePath = `static/${mapped}`;
+const filePath = `static/${key}`;
   try {
     return await Deno.readFile(filePath);
   } catch {
