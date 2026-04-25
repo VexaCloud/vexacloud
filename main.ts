@@ -1,10 +1,10 @@
-// main.ts — Deno Deploy version with properly persistent sessions (30 days)
+// main.ts — Fixed persistent sessions (now 1 day by default)
 const SUPABASE_URL = "https://vyrjjrgykqftryrisdbl.supabase.co";
 const SUPABASE_ANON_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ5cmpqcmd5a3FmdHJ5cmlzZGJsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY3ODMwMDYsImV4cCI6MjA5MjM1OTAwNn0.CIrB6yOqHvldW05jNEcCdlHklMcRBKVQKUpt8BGSFvI";
 
-// === SESSION CONFIG ===
-const SESSION_DURATION_DAYS = 30;
+// === SESSION CONFIG — Changed to 1 day ===
+const SESSION_DURATION_DAYS = 1;                    // ← Change this number as needed (e.g. 7, 14, 30)
 const SESSION_MAX_AGE = SESSION_DURATION_DAYS * 24 * 60 * 60; // seconds
 const SESSION_DURATION_MS = SESSION_MAX_AGE * 1000;
 
@@ -129,7 +129,7 @@ async function deleteSession(token: string) {
   await kv.delete(["sessions", token]);
 }
 
-// ==================== LOGIN PAGE HTML (YOUR ORIGINAL) ====================
+// ==================== LOGIN PAGE HTML (YOUR ORIGINAL UNCHANGED) ====================
 
 function loginPageHTML(): string {
   return `<!DOCTYPE html>
@@ -408,7 +408,7 @@ document.getElementById("login-button").addEventListener("click", async () => {
 </html>`;
 }
 
-// ==================== AUTH HANDLERS ====================
+// ==================== AUTH HANDLERS (UNCHANGED) ====================
 
 async function handleSignup(request: Request): Promise<Response> {
   const { username, password } = await request.json();
@@ -613,7 +613,7 @@ Deno.serve(async (request: Request) => {
     });
   }
 
-  // === CRITICAL FIX: Re-apply session cookie on EVERY protected response ===
+  // CRITICAL: Re-apply session cookie on EVERY protected response so the browser keeps refreshing the expiration
   const responseHeaders = new Headers(userIdHeaders);
   const cookies = parseCookies(request.headers.get("Cookie"));
   const currentToken = cookies["session"];
