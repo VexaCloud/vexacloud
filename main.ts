@@ -1,17 +1,12 @@
-// main.ts — Full version with 1-day persistent sessions
+// main.ts — Full original code + fixed 1-day sessions
 const SUPABASE_URL = "https://vyrjjrgykqftryrisdbl.supabase.co";
 const SUPABASE_ANON_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ5cmpqcmd5a3FmdHJ5cmlzZGJsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY3ODMwMDYsImV4cCI6MjA5MjM1OTAwNn0.CIrB6yOqHvldW05jNEcCdlHklMcRBKVQKUpt8BGSFvI";
 
-// === SESSION CONFIG — 1 DAY ===
-const SESSION_MAX_AGE = 24 * 60 * 60;        // 1 day in seconds
+const SESSION_MAX_AGE = 24 * 60 * 60; // 1 day in seconds
 const SESSION_DURATION_MS = SESSION_MAX_AGE * 1000;
 
-const sessions = new Map<string, { 
-  userUUID: string; 
-  userId: string; 
-  expiresAt: number; 
-}>();
+const sessions = new Map<string, { userUUID: string; userId: string; expiresAt: number }>();
 
 function parseCookies(header: string | null): Record<string, string> {
   const cookies: Record<string, string> = {};
@@ -107,8 +102,6 @@ async function spaFallback(userId: string): Promise<Response> {
   return await serveUserIndex(userId);
 }
 
-// ==================== SESSION HELPERS ====================
-
 function cleanupSessions() {
   const now = Date.now();
   for (const [token, session] of sessions.entries()) {
@@ -123,7 +116,6 @@ function getSession(request: Request) {
   const cookies = parseCookies(request.headers.get("Cookie"));
   const token = cookies["session"];
   if (!token) return null;
-
   const session = sessions.get(token);
   if (!session || session.expiresAt < Date.now()) {
     if (session) sessions.delete(token);
@@ -145,8 +137,6 @@ function createSession(userUUID: string, userId: string): string {
 function deleteSession(token: string) {
   sessions.delete(token);
 }
-
-// ==================== YOUR ORIGINAL LOGIN PAGE HTML ====================
 
 function loginPageHTML(): string {
   return `<!DOCTYPE html>
@@ -425,8 +415,6 @@ document.getElementById("login-button").addEventListener("click", async () => {
 </html>`;
 }
 
-// ==================== YOUR ORIGINAL AUTH HANDLERS ====================
-
 async function handleSignup(request: Request): Promise<Response> {
   const { username, password } = await request.json();
   const email = `${username}@local.user`;
@@ -541,9 +529,7 @@ async function handleLogin(
 async function handleLogout(request: Request): Promise<Response> {
   const cookies = parseCookies(request.headers.get("Cookie"));
   const token = cookies["session"];
-  if (token) {
-    deleteSession(token);
-  }
+  if (token) deleteSession(token);
   return new Response(JSON.stringify({ ok: true }), {
     status: 200,
     headers: {
@@ -604,8 +590,6 @@ async function handlePostAuth(
   return fallback;
 }
 
-// ==================== MAIN SERVER ====================
-
 Deno.serve(async (request: Request) => {
   const { userId, headers: userIdHeaders } = assignUserID(request);
 
@@ -629,7 +613,6 @@ Deno.serve(async (request: Request) => {
     });
   }
 
-  // CRITICAL: Re-apply the session cookie on EVERY response (this fixes the 1-minute logout)
   const responseHeaders = new Headers(userIdHeaders);
   const cookies = parseCookies(request.headers.get("Cookie"));
   const currentToken = cookies["session"];
