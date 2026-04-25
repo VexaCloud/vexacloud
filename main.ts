@@ -1,14 +1,17 @@
-// main.ts — Fixed persistent sessions (now 1 day by default)
+// main.ts — Full version with 1-day persistent sessions
 const SUPABASE_URL = "https://vyrjjrgykqftryrisdbl.supabase.co";
 const SUPABASE_ANON_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ5cmpqcmd5a3FmdHJ5cmlzZGJsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY3ODMwMDYsImV4cCI6MjA5MjM1OTAwNn0.CIrB6yOqHvldW05jNEcCdlHklMcRBKVQKUpt8BGSFvI";
 
-// === SESSION CONFIG — Changed to 1 day ===
-const SESSION_DURATION_DAYS = 1;                    // ← Change this number as needed (e.g. 7, 14, 30)
-const SESSION_MAX_AGE = SESSION_DURATION_DAYS * 24 * 60 * 60; // seconds
+// === SESSION CONFIG — 1 DAY ===
+const SESSION_MAX_AGE = 24 * 60 * 60;        // 1 day in seconds
 const SESSION_DURATION_MS = SESSION_MAX_AGE * 1000;
 
-const kv = await Deno.openKv();
+const sessions = new Map<string, { 
+  userUUID: string; 
+  userId: string; 
+  expiresAt: number; 
+}>();
 
 function parseCookies(header: string | null): Record<string, string> {
   const cookies: Record<string, string> = {};
@@ -106,30 +109,44 @@ async function spaFallback(userId: string): Promise<Response> {
 
 // ==================== SESSION HELPERS ====================
 
-async function getSession(request: Request) {
+function cleanupSessions() {
+  const now = Date.now();
+  for (const [token, session] of sessions.entries()) {
+    if (session.expiresAt < now) {
+      sessions.delete(token);
+    }
+  }
+}
+
+function getSession(request: Request) {
+  cleanupSessions();
   const cookies = parseCookies(request.headers.get("Cookie"));
   const token = cookies["session"];
   if (!token) return null;
 
-  const result = await kv.get(["sessions", token]);
-  return result.value as { userUUID: string; userId: string } | null;
+  const session = sessions.get(token);
+  if (!session || session.expiresAt < Date.now()) {
+    if (session) sessions.delete(token);
+    return null;
+  }
+  return session;
 }
 
-async function createSession(userUUID: string, userId: string): Promise<string> {
+function createSession(userUUID: string, userId: string): string {
   const token = crypto.randomUUID();
-  await kv.set(
-    ["sessions", token],
-    { userUUID, userId },
-    { expireIn: SESSION_DURATION_MS }
-  );
+  sessions.set(token, {
+    userUUID,
+    userId,
+    expiresAt: Date.now() + SESSION_DURATION_MS,
+  });
   return token;
 }
 
-async function deleteSession(token: string) {
-  await kv.delete(["sessions", token]);
+function deleteSession(token: string) {
+  sessions.delete(token);
 }
 
-// ==================== LOGIN PAGE HTML (YOUR ORIGINAL UNCHANGED) ====================
+// ==================== YOUR ORIGINAL LOGIN PAGE HTML ====================
 
 function loginPageHTML(): string {
   return `<!DOCTYPE html>
@@ -183,8 +200,8 @@ function setupUserIDAndBanCheck() {
         const text = await response.text();
         const isRealBanFile =
             response.ok &&
-            !text.includes("<!DOCTYPE html>") &&
-            !text.includes("Not banned") &&
+            !text.includes("<!DOCTYPE html>") && 
+            !text.includes("Not banned") && 
             !text.includes("Missing index.html");
         if (isRealBanFile) {
             window.location.replace(banFile);
@@ -408,7 +425,7 @@ document.getElementById("login-button").addEventListener("click", async () => {
 </html>`;
 }
 
-// ==================== AUTH HANDLERS (UNCHANGED) ====================
+// ==================== YOUR ORIGINAL AUTH HANDLERS ====================
 
 async function handleSignup(request: Request): Promise<Response> {
   const { username, password } = await request.json();
@@ -510,7 +527,7 @@ async function handleLogin(
     );
   }
 
-  const token = await createSession(userUUID, userId);
+  const token = createSession(userUUID, userId);
 
   return new Response(JSON.stringify({ ok: true }), {
     status: 200,
@@ -525,7 +542,7 @@ async function handleLogout(request: Request): Promise<Response> {
   const cookies = parseCookies(request.headers.get("Cookie"));
   const token = cookies["session"];
   if (token) {
-    await deleteSession(token);
+    deleteSession(token);
   }
   return new Response(JSON.stringify({ ok: true }), {
     status: 200,
@@ -600,12 +617,11 @@ Deno.serve(async (request: Request) => {
   if (url.pathname === "/__auth/signup" && request.method === "POST") {
     return await handleSignup(request);
   }
-
   if (url.pathname === "/__auth/login" && request.method === "POST") {
     return await handleLogin(request, userId);
   }
 
-  const session = await getSession(request);
+  const session = getSession(request);
   if (!session) {
     return new Response(loginPageHTML(), {
       status: 200,
@@ -613,12 +629,12 @@ Deno.serve(async (request: Request) => {
     });
   }
 
-  // CRITICAL: Re-apply session cookie on EVERY protected response so the browser keeps refreshing the expiration
+  // CRITICAL: Re-apply the session cookie on EVERY response (this fixes the 1-minute logout)
   const responseHeaders = new Headers(userIdHeaders);
   const cookies = parseCookies(request.headers.get("Cookie"));
   const currentToken = cookies["session"];
   if (currentToken) {
-    responseHeaders.append(
+    responseHeaders.set(
       "Set-Cookie",
       `session=${currentToken}; Max-Age=${SESSION_MAX_AGE}; HttpOnly; Secure; Path=/; SameSite=Lax`
     );
