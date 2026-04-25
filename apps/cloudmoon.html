@@ -83,22 +83,6 @@
     <link rel="stylesheet" href="/iframe.css">
 </head>
 <body>
-
-<iframe id="mainFrame"></iframe>
-
-<script>
-fetch("/apps/ek0asj17agv/cloudmoon/security.php?key=ag91jagg1", { cache: "no-store" })
-  .then(r => r.text())
-  .then(html => {
-    const match = html.match(/<!--\s*URL:(.*?)\s*-->/);
-    if (match) {
-      document.getElementById("mainFrame").src = match[1].trim();
-    } else {
-      console.error("No URL returned (wrong or missing API key)");
-    }
-  })
-  .catch(err => console.error("Error fetching hidden link:", err));
-</script>
-
+<iframe src="https://vexacloud-cloudmoon.vexacloud-assets.deno.net/"></iframe>
 </body>
 </html>
