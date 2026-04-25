@@ -80,7 +80,19 @@
     <script src="/iframe.js"></script>
     <title>VexaCloud | Cloudmoon</title>
     <link rel="icon" href="/images/favicon.png">
-    <link rel="stylesheet" href="/iframe.css">
+    <style>    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+    }
+
+    iframe {
+      width: 100vw;
+      height: 100vh;
+      border: none;
+    }
+</style>
 </head>
 <body>
 <iframe src="https://vexacloud-cloudmoon.vexacloud-assets.deno.net/"></iframe>
