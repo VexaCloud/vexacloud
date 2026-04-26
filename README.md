@@ -8,13 +8,13 @@
 
 - Please read the license before copying any software from this repository!
 
----
+--
 
 ## Terms
 
 - All games included are **legally owned**
 - Credits for game code go to **Hacker114**, **UCBG**, and **The Ultimate Game Stash**.
-- This repository is intended for deployment on a **static platform**. Node.js compatibility is not recommended or required.
+- This repository is intended for deployment on a **PaaS Platform**. The software and data security it uses are **completely dependent on this!**
 
 ---
 
