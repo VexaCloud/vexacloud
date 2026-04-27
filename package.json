@@ -1,8 +1,18 @@
 {
-  "scripts"
-    "dev": "wrangler dev --local --port 8080"
+  "name": "vexacloud",
+  "version": "1.0.0",
+  "description": "VexaCloud - Node.js version",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
   },
-  "devDependencies": {
-    "wrangler": "latest"
-   }
+  "dependencies": {
+    "express": "^4.19.2",
+    "cookie-parser": "^1.4.6"
+  },
+  "engines": {
+    "node": ">=18"
+  }
 }
