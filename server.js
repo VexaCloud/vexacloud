@@ -16,12 +16,15 @@ const SUPABASE_URL = "https://vyrjjrgykqftryrisdbl.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ5cmpqcmd5a3FmdHJ5cmlzZGJsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY3ODMwMDYsImV4cCI6MjA5MjM1OTAwNn0.CIrB6yOqHvldW05jNEcCdlHklMcRBKVQKUpt8BGSFvI";
 
 const sessions = new Map();
+const SESSION_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes idle timeout
 const STATIC_ROOT = __dirname;
 
 // Middleware
 app.use(express.json());
 app.use(cookieParser());
-app.use(express.static(STATIC_ROOT, { index: false, dotfiles: "ignore" }));
+// NOTE: express.static is intentionally removed here.
+// All file serving now happens inside the authenticated route handler below,
+// so no file can be accessed without a valid session.
 
 function getMimeType(filePath) {
     const ext = path.extname(filePath).toLowerCase().slice(1);
@@ -80,11 +83,40 @@ async function serveUserIndex(userId) {
     }
 }
 
-function getSession(req) {
+// Returns the session if it exists AND has been active within the last 10 minutes.
+// If valid, resets the idle timer (sliding expiry).
+// If expired, removes it from the map so it cannot be reused.
+function getSession(req, res) {
     const token = req.cookies.session;
     if (!token) return null;
-    return sessions.get(token) || null;
+
+    const session = sessions.get(token);
+    if (!session) return null;
+
+    const now = Date.now();
+    if (now - session.lastActive > SESSION_TIMEOUT_MS) {
+        // Session has been idle for more than 10 minutes — invalidate it.
+        sessions.delete(token);
+        // Clear the cookie so the browser doesn't keep sending it.
+        res.clearCookie("session", { path: "/" });
+        return null;
+    }
+
+    // Reset the idle timer on every authenticated request.
+    session.lastActive = now;
+    return session;
 }
+
+// Periodically sweep the sessions map to clean up entries that were never
+// refreshed (e.g. from users who closed the tab without further requests).
+setInterval(() => {
+    const now = Date.now();
+    for (const [token, session] of sessions) {
+        if (now - session.lastActive > SESSION_TIMEOUT_MS) {
+            sessions.delete(token);
+        }
+    }
+}, SESSION_TIMEOUT_MS);
 
 // ====================== FULL ORIGINAL LOGIN PAGE ======================
 function loginPageHTML() {
@@ -333,13 +365,15 @@ async function handleLogin(req, res) {
     }
 
     const token = crypto.randomUUID();
-    sessions.set(token, { userUUID, userId });
+    // Store lastActive timestamp for idle timeout tracking.
+    sessions.set(token, { userUUID, userId, lastActive: Date.now() });
 
     res.cookie("session", token, {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
         path: "/",
         sameSite: "lax"
+        // No maxAge — cookie lives until browser close (server-side timeout controls expiry).
     });
 
     res.json({ ok: true });
@@ -349,6 +383,7 @@ async function handleLogin(req, res) {
 app.post("/__auth/signup", handleSignup);
 app.post("/__auth/login", handleLogin);
 
+// Ban file route — unauthenticated intentionally (needed to redirect banned users).
 app.get("/banned/:userId.html", async (req, res) => {
     const content = await checkBan(req.params.userId);
     if (!content) return res.status(404).send("Not banned");
@@ -358,19 +393,28 @@ app.get("/banned/:userId.html", async (req, res) => {
 
 app.get("/__api/*", (req, res) => res.json({ ok: true }));
 
-// Main handler - preserves original Worker logic exactly
+// ====================== MAIN HANDLER ======================
+// All other routes — including every static file — go through auth first.
+// Without a valid, non-expired session nothing on disk is ever served.
 app.use(async (req, res) => {
     const { userId } = assignUserIDAndCheckBan(req, res);
 
     const banContent = await checkBan(userId);
     if (banContent) return res.send(banContent);
 
-    const session = getSession(req);
+    // Pass res so getSession can clear an expired cookie.
+    const session = getSession(req, res);
     if (!session) return res.send(loginPageHTML());
 
+    // Only reach here with a valid, active session.
     const pathname = req.path;
     const assetKey = resolveAssetPath(pathname, userId);
     const assetPath = path.join(STATIC_ROOT, assetKey);
+
+    // Prevent path traversal — ensure the resolved path stays inside STATIC_ROOT.
+    if (!assetPath.startsWith(STATIC_ROOT + path.sep) && assetPath !== STATIC_ROOT) {
+        return res.status(403).send("Forbidden");
+    }
 
     try {
         await fs.access(assetPath);
