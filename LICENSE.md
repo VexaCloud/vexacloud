@@ -274,4 +274,4 @@ version(s), and exceptions or additional permissions here}."
   file in a relevant directory) where a recipient would be likely to
   look for such a notice.
 
-  You may add additional accurate notices of copyright ownership.
+This software is fully owned by Orson Sander, if you believe that your intellectual property on this software is subject to copyright, please contact sandeors000@gmail.com. Any distrubation or copy of this software is against this license.
