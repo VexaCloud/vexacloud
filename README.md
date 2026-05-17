@@ -20,7 +20,6 @@
 
 ### Setup
  Run the following commands on your servers terminal
-   - npm install http-proxy-middleware
    - npm install
    - node server.js
 
