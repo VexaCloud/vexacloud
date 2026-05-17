@@ -1,16 +1,16 @@
-### Unblocked School Gaming Software by **Hacker114**
+# Unblocked School Gaming Software by **Hacker114**
 
 - This repository contains gaming software created by **Hacker114**.
 
 ---
 
-## License Notice
+### License Notice
 
 - Please read the license before copying any software from this repository!
 
 ---
 
-## Terms
+### Terms
 
 - All games included are **legally owned**
 - Credits for game code go to **Hacker114**, **UCBG**, and **The Ultimate Game Stash**.
@@ -18,10 +18,10 @@
 
 ---
 
-## Setup
+### Setup
  Run the following commands on your servers terminal
  - npm install http-proxy-middleware
  - npm install
  - node server.js
 
-### Thank you for using this software!
+# Thank you for using this software!
