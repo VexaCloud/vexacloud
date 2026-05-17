@@ -1,4 +1,4 @@
-# Unblocked School Gaming Software by **Hacker114**
+### Unblocked School Gaming Software by **Hacker114**
 
 - This repository contains gaming software created by **Hacker114**.
 
@@ -17,5 +17,11 @@
 - This repository is intended for deployment on a **PaaS Platform**. The software and data security it uses are **completely dependent on this!**
 
 ---
+
+## Setup
+ Run the following commands on your servers terminal
+ - npm install http-proxy-middleware
+ - npm install
+ - node server.js
 
 ### Thank you for using this software!
