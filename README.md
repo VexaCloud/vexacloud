@@ -12,7 +12,7 @@
 
 ### Terms
 
-- All games included are **legally owned**
+- All software included is under this repositories creators **license and agreements**.
 - Credits for game code go to **Hacker114**, **UCBG**, and **The Ultimate Game Stash**.
 - This repository is intended for deployment on a **PaaS Platform**. The software and data security it uses are **completely dependent on this!**
 
@@ -23,5 +23,7 @@
  - npm install http-proxy-middleware
  - npm install
  - node server.js
+
+---
 
 # Thank you for using this software!
