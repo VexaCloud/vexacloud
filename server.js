@@ -4,7 +4,8 @@ import path from "path";
 import { fileURLToPath } from "url";
 import fs from "fs/promises";
 import crypto from "crypto";
-import { createProxyMiddleware } from "http-proxy-middleware";
+import https from "https";
+import http from "http";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -391,34 +392,29 @@ app.get("/banned/:userId.html", async (req, res) => {
 
 app.get("/__api/*", (req, res) => res.json({ ok: true }));
 
-app.use("/proxy/*", async (req, res, next) => {
+app.use("/proxy/*", async (req, res) => {
     const session = getSession(req, res);
     if (!session) return res.status(403).send(forbiddenPageHTML());
 
-    const targetUrl = req.path.slice(7);
+    let targetUrl = req.path.slice(7);
     if (!targetUrl.startsWith("http")) return res.status(400).send("Invalid proxy URL");
 
-    const proxy = createProxyMiddleware({
-        target: targetUrl,
-        changeOrigin: true,
-        secure: true,
-        ws: true,
-        followRedirects: true,
-        autoRewrite: true,
-        on: {
-            proxyReq: (proxyReq) => {
-                proxyReq.removeHeader("cookie");
-                proxyReq.setHeader("user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
-            },
-            proxyRes: (proxyRes) => {
-                delete proxyRes.headers["content-security-policy"];
-                delete proxyRes.headers["x-frame-options"];
-                delete proxyRes.headers["strict-transport-security"];
-            }
-        }
-    });
+    try {
+        const protocol = targetUrl.startsWith("https:") ? https : http;
+        const proxyReq = protocol.get(targetUrl, (proxyRes) => {
+            res.status(proxyRes.statusCode);
+            Object.keys(proxyRes.headers).forEach(key => {
+                if (!["content-security-policy", "x-frame-options", "strict-transport-security"].includes(key)) {
+                    res.set(key, proxyRes.headers[key]);
+                }
+            });
+            proxyRes.pipe(res);
+        });
 
-    proxy(req, res, next);
+        proxyReq.on("error", () => res.status(502).send("Proxy Error"));
+    } catch (e) {
+        res.status(502).send("Proxy failed");
+    }
 });
 
 app.use(async (req, res) => {
@@ -461,5 +457,5 @@ app.use(async (req, res) => {
 });
 
 app.listen(PORT, () => {
-    console.log(`VexaCloud server is running on http://localhost:${PORT}`);
+    console.log(`🚀 VexaCloud server is running on http://localhost:${PORT}`);
 });
