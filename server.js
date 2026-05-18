@@ -381,6 +381,45 @@ async function handleLogin(req, res) {
     res.json({ ok: true });
 }
 
+// Proxy route - returns 404 before login (pretends it doesn't exist)
+app.use("/proxy/*", async (req, res) => {
+    if (!getSession(req, res)) {
+        return res.status(404).send("Not Found");
+    }
+
+    let targetUrl = req.path.slice(7);
+    if (!targetUrl.startsWith("http")) return res.status(400).send("Bad Request");
+
+    try {
+        const protocol = targetUrl.startsWith("https:") ? https : http;
+
+        const options = {
+            method: req.method,
+            headers: { ...req.headers }
+        };
+
+        delete options.headers.host;
+        delete options.headers.cookie;
+        options.headers["user-agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36";
+
+        const proxyReq = protocol.request(targetUrl, options, (proxyRes) => {
+            res.status(proxyRes.statusCode);
+            Object.keys(proxyRes.headers).forEach(key => {
+                if (!["content-security-policy", "x-frame-options", "strict-transport-security"].includes(key.toLowerCase())) {
+                    res.set(key, proxyRes.headers[key]);
+                }
+            });
+            proxyRes.pipe(res);
+        });
+
+        req.pipe(proxyReq);
+
+        proxyReq.on("error", () => res.status(502).send("Proxy Error"));
+    } catch (e) {
+        res.status(502).send("Proxy Error");
+    }
+});
+
 app.post("/__auth/signup", handleSignup);
 app.post("/__auth/login", handleLogin);
 
@@ -391,31 +430,6 @@ app.get("/banned/:userId.html", async (req, res) => {
 });
 
 app.get("/__api/*", (req, res) => res.json({ ok: true }));
-
-app.use("/proxy/*", async (req, res) => {
-    const session = getSession(req, res);
-    if (!session) return res.status(403).send(forbiddenPageHTML());
-
-    let targetUrl = req.path.slice(7);
-    if (!targetUrl.startsWith("http")) return res.status(400).send("Invalid proxy URL");
-
-    try {
-        const protocol = targetUrl.startsWith("https:") ? https : http;
-        const proxyReq = protocol.get(targetUrl, (proxyRes) => {
-            res.status(proxyRes.statusCode);
-            Object.keys(proxyRes.headers).forEach(key => {
-                if (!["content-security-policy", "x-frame-options", "strict-transport-security"].includes(key)) {
-                    res.set(key, proxyRes.headers[key]);
-                }
-            });
-            proxyRes.pipe(res);
-        });
-
-        proxyReq.on("error", () => res.status(502).send("Proxy Error"));
-    } catch (e) {
-        res.status(502).send("Proxy failed");
-    }
-});
 
 app.use(async (req, res) => {
     const { userId } = assignUserIDAndCheckBan(req, res);
