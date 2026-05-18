@@ -314,7 +314,74 @@ window.addEventListener("load", () => {
 </html>`;
 }
 
-// ====================== PROXY WITH HTML REWRITING ======================
+async function handleSignup(req, res) {
+    const { username, password } = req.body;
+    const email = `${username}@local.user`;
+    const authRes = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+        body: JSON.stringify({ email, password })
+    });
+    if (!authRes.ok) return res.status(400).json({ error: "Signup failed." });
+    const authJson = await authRes.json();
+    const userUUID = authJson.user?.id;
+    const userIdFromCookie = req.cookies.userID || String(100000 + Math.floor(Math.random() * 900000));
+    await fetch(`${SUPABASE_URL}/rest/v1/profiles`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, Prefer: "return=minimal" },
+        body: JSON.stringify({ id: userUUID, username, role: "user", allowed_user_ids: [userIdFromCookie] })
+    });
+    res.json({ ok: true });
+}
+
+async function handleLogin(req, res) {
+    const { username, password } = req.body;
+    const email = `${username}@local.user`;
+    const userId = req.cookies.userID;
+
+    const authRes = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+        body: JSON.stringify({ email, password })
+    });
+
+    if (!authRes.ok) return res.status(401).json({ error: "Invalid credentials." });
+
+    const authJson = await authRes.json();
+    const userUUID = authJson.user?.id;
+
+    const profileRes = await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${userUUID}&select=role,allowed_user_ids`, {
+        headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` }
+    });
+
+    const profiles = await profileRes.json();
+    const profile = profiles[0];
+
+    if (!profile || profile.role !== "admin") return res.status(403).json({ error: "Access denied." });
+
+    const allowed = profile.allowed_user_ids;
+    const isEmptyAllowed = !allowed || allowed.length === 0;
+
+    if (!isEmptyAllowed) {
+        const allowedStr = allowed.map(String);
+        if (!allowedStr.includes(String(userId))) {
+            return res.status(403).json({ error: "Different Device Detected. If you are on an authorized device and seeing this error, please contact sandeors000@student.evergreenps.org or sandeors000@gmail.com." });
+        }
+    }
+
+    const token = crypto.randomUUID();
+    sessions.set(token, { userUUID, userId, lastActive: Date.now() });
+
+    res.cookie("session", token, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        sameSite: "lax"
+    });
+    res.json({ ok: true });
+}
+
+// ====================== PROXY ======================
 app.use("/proxy/*", async (req, res) => {
     const session = getSession(req, res);
     if (!session) return res.send(loginPageHTML());
@@ -348,18 +415,12 @@ app.use("/proxy/*", async (req, res) => {
                 let body = "";
                 proxyRes.on("data", chunk => body += chunk);
                 proxyRes.on("end", () => {
-                    // Rewrite URLs
                     body = body.replace(/(src|href|action|data|srcset)=["']?([^"'\s>]+)["']?/gi, (match, attr, url) => {
-                        if (url.startsWith("http")) {
-                            return `${attr}="/proxy/${url}"`;
-                        } else if (url.startsWith("//")) {
-                            return `${attr}="/proxy/https:${url}"`;
-                        } else if (url.startsWith("/")) {
-                            return `${attr}="${baseProxyUrl}${url}"`;
-                        }
+                        if (url.startsWith("http")) return `${attr}="/proxy/${url}"`;
+                        if (url.startsWith("//")) return `${attr}="/proxy/https:${url}"`;
+                        if (url.startsWith("/")) return `${attr}="${baseProxyUrl}${url}"`;
                         return match;
                     });
-
                     res.set("Content-Type", "text/html; charset=UTF-8");
                     res.send(body);
                 });
