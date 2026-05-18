@@ -381,33 +381,37 @@ async function handleLogin(req, res) {
     res.json({ ok: true });
 }
 
-// ====================== PROXY ROUTE ======================
+// ====================== FIXED PROXY ======================
 app.use("/proxy/*", async (req, res) => {
     const session = getSession(req, res);
-    if (!session) return res.send(loginPageHTML());
+    if (!session) {
+        return res.send(loginPageHTML());
+    }
 
-    let targetUrl = req.path.slice(7);
-    if (targetUrl.startsWith("/")) targetUrl = targetUrl.slice(1);
-
-    if (!targetUrl.startsWith("http")) {
-        return res.status(400).send("Invalid URL");
+    // Better URL extraction
+    let targetUrl = req.originalUrl.slice(req.originalUrl.indexOf("/proxy/") + 7);
+    
+    if (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://")) {
+        targetUrl = "https://" + targetUrl;
     }
 
     try {
-        const protocol = targetUrl.startsWith("https:") ? https : http;
+        const url = new URL(targetUrl);
 
-        const proxyReq = protocol.request(targetUrl, {
+        const protocol = url.protocol === "https:" ? https : http;
+
+        const proxyReq = protocol.request(url, {
             method: req.method,
             headers: {
                 ...req.headers,
-                host: new URL(targetUrl).host,
+                host: url.host,
                 "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
             }
         }, (proxyRes) => {
             res.status(proxyRes.statusCode);
             Object.keys(proxyRes.headers).forEach(key => {
-                const lowerKey = key.toLowerCase();
-                if (!["content-security-policy", "x-frame-options", "strict-transport-security"].includes(lowerKey)) {
+                const k = key.toLowerCase();
+                if (!["content-security-policy", "x-frame-options", "strict-transport-security"].includes(k)) {
                     res.set(key, proxyRes.headers[key]);
                 }
             });
@@ -416,11 +420,13 @@ app.use("/proxy/*", async (req, res) => {
 
         req.pipe(proxyReq);
 
-        proxyReq.on("error", () => {
+        proxyReq.on("error", (err) => {
+            console.error("Proxy error:", err.message);
             res.status(502).send("Proxy Error");
         });
     } catch (e) {
-        res.status(502).send("Proxy Error");
+        console.error("URL parse error:", e.message);
+        res.status(400).send("Invalid URL");
     }
 });
 
@@ -475,5 +481,5 @@ app.use(async (req, res) => {
 });
 
 app.listen(PORT, () => {
-    console.log(`Server is running on http://localhost:${PORT}`);
+    console.log(`🚀 VexaCloud server is running on http://localhost:${PORT}`);
 });
