@@ -381,51 +381,50 @@ async function handleLogin(req, res) {
     res.json({ ok: true });
 }
 
-// ====================== FIXED PROXY ======================
+// ====================== PROXY ======================
 app.use("/proxy/*", async (req, res) => {
     const session = getSession(req, res);
-    if (!session) {
-        return res.send(loginPageHTML());
-    }
+    if (!session) return res.send(loginPageHTML());
 
-    // Better URL extraction
-    let targetUrl = req.originalUrl.slice(req.originalUrl.indexOf("/proxy/") + 7);
-    
-    if (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://")) {
-        targetUrl = "https://" + targetUrl;
+    let target = req.originalUrl.substring(req.originalUrl.indexOf("/proxy/") + 7);
+
+    if (!target.startsWith("http")) {
+        target = "https://" + target.replace(/^\/+/, '');
     }
 
     try {
-        const url = new URL(targetUrl);
+        const targetUrl = new URL(target);
 
-        const protocol = url.protocol === "https:" ? https : http;
-
-        const proxyReq = protocol.request(url, {
+        const options = {
             method: req.method,
             headers: {
                 ...req.headers,
-                host: url.host,
-                "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+                host: targetUrl.host,
+                "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
             }
-        }, (proxyRes) => {
+        };
+
+        delete options.headers.cookie;
+        delete options.headers.host;
+
+        const protocol = targetUrl.protocol === "https:" ? https : http;
+
+        const proxyReq = protocol.request(targetUrl, options, (proxyRes) => {
             res.status(proxyRes.statusCode);
+
             Object.keys(proxyRes.headers).forEach(key => {
-                const k = key.toLowerCase();
-                if (!["content-security-policy", "x-frame-options", "strict-transport-security"].includes(k)) {
-                    res.set(key, proxyRes.headers[key]);
-                }
+                const lower = key.toLowerCase();
+                if (["content-security-policy", "x-frame-options", "strict-transport-security"].includes(lower)) return;
+                res.set(key, proxyRes.headers[key]);
             });
+
             proxyRes.pipe(res);
         });
 
         req.pipe(proxyReq);
 
-        proxyReq.on("error", (err) => {
-            console.error("Proxy error:", err.message);
-            res.status(502).send("Proxy Error");
-        });
-    } catch (e) {
-        console.error("URL parse error:", e.message);
+        proxyReq.on("error", () => res.status(502).send("Proxy Error"));
+    } catch (err) {
         res.status(400).send("Invalid URL");
     }
 });
