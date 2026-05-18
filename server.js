@@ -1,3 +1,17 @@
+/**
+ * VexaCloud Server — Bulletproof Proxy Edition
+ *
+ * Anti-detection strategy (layered):
+ *  1. Server-side: rewrite ALL HTML/CSS/JS text before sending to browser
+ *  2. Injected shim: override window.location, document.URL, fetch, XHR,
+ *     WebSocket, navigator, document.domain, history — all at page load
+ *     before any page script runs
+ *  3. Service worker: intercept every request the browser makes (including
+ *     dynamic fetch/XHR from page JS) and route through /proxy/
+ *  4. Strip all CSP / X-Frame-Options / HSTS / CORP / COEP headers
+ *  5. Rewrite Set-Cookie so cookies work under the proxy origin
+ */
+
 import express from "express";
 import cookieParser from "cookie-parser";
 import path from "path";
@@ -886,14 +900,16 @@ app.use("/__api", (req, res) => res.json({ ok: true }));
 
 // ── PROXY ──────────────────────────────────────────────────────────────────
 // /proxy/<full-url>  (any method)
-// We read from req.url directly (not req.params) to preserve the query string,
-// which Express strips from wildcard params.
-app.use("/proxy/*", async (req, res) => {
+//
+// IMPORTANT: Express 5 changed wildcard syntax from * to *splat, AND it
+// rewrites req.url to strip the matched prefix — so req.url is useless here.
+// req.originalUrl is the only reliable source of the full path + query string.
+app.use("/proxy/*splat", async (req, res) => {
   const session = getSession(req, res);
   if (!session) return res.status(401).send(loginPage());
 
-  // req.url = "/proxy/https://example.com/path?q=1"
-  let rawTarget = req.url.slice("/proxy/".length);
+  // req.originalUrl = "/proxy/https://example.com/path?q=1"
+  let rawTarget = req.originalUrl.slice("/proxy/".length);
 
   // Normalize missing protocol
   if (!rawTarget.startsWith("http://") && !rawTarget.startsWith("https://")) {
