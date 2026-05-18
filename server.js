@@ -97,7 +97,7 @@ setInterval(() => {
 
 function isForbiddenFile(assetPath) {
     const lower = assetPath.toLowerCase();
-    const forbidden = ['server.js', '.env', 'package.json', 'package-lock.json', 'tsconfig.json', 'readme.md', 'dockerfile'];
+    const forbidden = ['server.js', '.env', 'package.json', 'package-lock.json', 'tsconfig.json', 'readme.md', 'dockerfile', 'storage'];
     return forbidden.some(f => lower.endsWith(f) || lower.includes('/' + f));
 }
 
@@ -105,6 +105,7 @@ function forbiddenPageHTML() {
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
+    <link rel="icon" href="https://vexacloud-assets.github.io/images/favicon.png">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>403 - Access Denied</title>
@@ -381,7 +382,7 @@ async function handleLogin(req, res) {
     res.json({ ok: true });
 }
 
-// ====================== STRONG PROXY ======================
+// ====================== PROXY ======================
 app.use("/proxy/*", async (req, res) => {
     const session = getSession(req, res);
     if (!session) return res.send(loginPageHTML());
@@ -391,7 +392,7 @@ app.use("/proxy/*", async (req, res) => {
 
     try {
         const targetUrl = new URL(target);
-        const originProxy = `/proxy/${targetUrl.origin}`;
+        const baseProxy = `/proxy/${targetUrl.origin}`;
 
         const protocol = targetUrl.protocol === "https:" ? https : http;
 
@@ -411,28 +412,21 @@ app.use("/proxy/*", async (req, res) => {
                 res.set(key, proxyRes.headers[key]);
             });
 
-            // Handle redirects
             if (proxyRes.headers["location"]) {
                 let loc = proxyRes.headers["location"];
-                if (loc.startsWith("http")) {
-                    res.set("location", `/proxy/${loc}`);
-                } else {
-                    res.set("location", `${originProxy}${loc.startsWith('/') ? loc : '/' + loc}`);
-                }
+                res.set("location", loc.startsWith("http") ? `/proxy/${loc}` : `${baseProxy}${loc}`);
             }
 
             if (proxyRes.headers["content-type"]?.includes("text/html")) {
                 let body = "";
                 proxyRes.on("data", chunk => body += chunk);
                 proxyRes.on("end", () => {
-                    // Very aggressive rewriting
                     body = body.replace(/(src|href|action|data|srcset|formaction|poster)=["']?([^"'\s>]+)["']?/gi, (match, attr, url) => {
                         if (url.startsWith("http")) return `${attr}="/proxy/${url}"`;
                         if (url.startsWith("//")) return `${attr}="/proxy/https:${url}"`;
-                        if (url.startsWith("/")) return `${attr}="${originProxy}${url}"`;
+                        if (url.startsWith("/")) return `${attr}="${baseProxy}${url}"`;
                         return match;
                     });
-
                     res.set("Content-Type", "text/html; charset=UTF-8");
                     res.send(body);
                 });
@@ -460,6 +454,7 @@ app.get("/banned/:userId.html", async (req, res) => {
 
 app.get("/__api/*", (req, res) => res.json({ ok: true }));
 
+// ====================== MAIN HANDLER WITH AUTO PROXY REWRITE ======================
 app.use(async (req, res) => {
     const { userId } = assignUserIDAndCheckBan(req, res);
 
@@ -486,6 +481,12 @@ app.use(async (req, res) => {
 
         if (isHTML) {
             let content = await fs.readFile(assetPath, "utf-8");
+            // Auto route all external assets through proxy
+            content = content.replace(/(src|href|action|data|srcset)=["']?([^"'\s>]+)["']?/gi, (match, attr, url) => {
+                if (url.startsWith("http")) return `${attr}="/proxy/${url}"`;
+                if (url.startsWith("//")) return `${attr}="/proxy/https:${url}"`;
+                return match;
+            });
             res.set("Content-Type", mime);
             return res.send(content);
         } else {
@@ -493,12 +494,17 @@ app.use(async (req, res) => {
             return res.sendFile(assetPath);
         }
     } catch {
-        const indexContent = await serveUserIndex(userId);
+        let content = await serveUserIndex(userId);
+        content = content.replace(/(src|href|action|data|srcset)=["']?([^"'\s>]+)["']?/gi, (match, attr, url) => {
+            if (url.startsWith("http")) return `${attr}="/proxy/${url}"`;
+            if (url.startsWith("//")) return `${attr}="/proxy/https:${url}"`;
+            return match;
+        });
         res.set("Content-Type", "text/html; charset=UTF-8");
-        res.send(indexContent);
+        res.send(content);
     }
 });
 
 app.listen(PORT, () => {
-    console.log(`🚀 VexaCloud server is running on http://localhost:${PORT}`);
+    console.log(`Server is running on http://localhost:${PORT}`);
 });
