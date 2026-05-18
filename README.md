@@ -14,7 +14,7 @@
 
 - All software included is under this repositories creators **license and agreements**.
 - Credits for game code go to **Hacker114**, **UCBG**, and **The Ultimate Game Stash**.
-- This repository is intended for deployment on a **PaaS Platform**. The software and data security it uses are **completely dependent on this!**
+- This repository is intended for deployment on a **VM** or **server**. The software and data security it uses are **completely dependent on this!**
 
 ---
 
