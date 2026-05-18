@@ -381,7 +381,7 @@ async function handleLogin(req, res) {
     res.json({ ok: true });
 }
 
-// ====================== PROXY ======================
+// ====================== STRONG PROXY ======================
 app.use("/proxy/*", async (req, res) => {
     const session = getSession(req, res);
     if (!session) return res.send(loginPageHTML());
@@ -391,7 +391,7 @@ app.use("/proxy/*", async (req, res) => {
 
     try {
         const targetUrl = new URL(target);
-        const baseProxy = `/proxy/${targetUrl.origin}`;
+        const originProxy = `/proxy/${targetUrl.origin}`;
 
         const protocol = targetUrl.protocol === "https:" ? https : http;
 
@@ -400,7 +400,7 @@ app.use("/proxy/*", async (req, res) => {
             headers: {
                 ...req.headers,
                 host: targetUrl.host,
-                "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
+                "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
             }
         }, (proxyRes) => {
             res.status(proxyRes.statusCode);
@@ -411,12 +411,13 @@ app.use("/proxy/*", async (req, res) => {
                 res.set(key, proxyRes.headers[key]);
             });
 
+            // Handle redirects
             if (proxyRes.headers["location"]) {
                 let loc = proxyRes.headers["location"];
                 if (loc.startsWith("http")) {
                     res.set("location", `/proxy/${loc}`);
                 } else {
-                    res.set("location", `${baseProxy}${loc.startsWith('/') ? loc : '/' + loc}`);
+                    res.set("location", `${originProxy}${loc.startsWith('/') ? loc : '/' + loc}`);
                 }
             }
 
@@ -424,10 +425,11 @@ app.use("/proxy/*", async (req, res) => {
                 let body = "";
                 proxyRes.on("data", chunk => body += chunk);
                 proxyRes.on("end", () => {
+                    // Very aggressive rewriting
                     body = body.replace(/(src|href|action|data|srcset|formaction|poster)=["']?([^"'\s>]+)["']?/gi, (match, attr, url) => {
                         if (url.startsWith("http")) return `${attr}="/proxy/${url}"`;
                         if (url.startsWith("//")) return `${attr}="/proxy/https:${url}"`;
-                        if (url.startsWith("/")) return `${attr}="${baseProxy}${url}"`;
+                        if (url.startsWith("/")) return `${attr}="${originProxy}${url}"`;
                         return match;
                     });
 
