@@ -381,7 +381,7 @@ async function handleLogin(req, res) {
     res.json({ ok: true });
 }
 
-// ====================== ADVANCED PROXY ======================
+// ====================== PROXY ======================
 app.use("/proxy/*", async (req, res) => {
     const session = getSession(req, res);
     if (!session) return res.send(loginPageHTML());
@@ -400,23 +400,23 @@ app.use("/proxy/*", async (req, res) => {
             headers: {
                 ...req.headers,
                 host: targetUrl.host,
-                "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+                "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
             }
         }, (proxyRes) => {
             res.status(proxyRes.statusCode);
 
             Object.keys(proxyRes.headers).forEach(key => {
                 const k = key.toLowerCase();
-                if (["content-security-policy", "x-frame-options", "strict-transport-security", "location"].includes(k)) return;
+                if (["content-security-policy", "x-frame-options", "strict-transport-security"].includes(k)) return;
                 res.set(key, proxyRes.headers[key]);
             });
 
             if (proxyRes.headers["location"]) {
-                let location = proxyRes.headers["location"];
-                if (location.startsWith("http")) {
-                    res.set("location", `/proxy/${location}`);
+                let loc = proxyRes.headers["location"];
+                if (loc.startsWith("http")) {
+                    res.set("location", `/proxy/${loc}`);
                 } else {
-                    res.set("location", `${baseProxy}${location}`);
+                    res.set("location", `${baseProxy}${loc.startsWith('/') ? loc : '/' + loc}`);
                 }
             }
 
@@ -424,7 +424,7 @@ app.use("/proxy/*", async (req, res) => {
                 let body = "";
                 proxyRes.on("data", chunk => body += chunk);
                 proxyRes.on("end", () => {
-                    body = body.replace(/(src|href|action|data|srcset|formaction)=["']?([^"'\s>]+)["']?/gi, (match, attr, url) => {
+                    body = body.replace(/(src|href|action|data|srcset|formaction|poster)=["']?([^"'\s>]+)["']?/gi, (match, attr, url) => {
                         if (url.startsWith("http")) return `${attr}="/proxy/${url}"`;
                         if (url.startsWith("//")) return `${attr}="/proxy/https:${url}"`;
                         if (url.startsWith("/")) return `${attr}="${baseProxy}${url}"`;
