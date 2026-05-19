@@ -157,9 +157,11 @@ try{Object.defineProperty(window,'location',{get:function(){return _fl;},configu
 try{Object.defineProperty(document,'URL',{get:function(){return _TH;},configurable:true});}catch(e){}
 try{Object.defineProperty(document,'domain',{get:function(){return _fu.hostname;},set:function(){},configurable:true});}catch(e){}
 ['webdriver','__webdriver_script_fn','__driver_evaluate','_selenium','callSelenium','_WEBDRIVER_ELEM_CACHE','__fxdriver_evaluate','__selenium_evaluate','__webdriver_evaluate'].forEach(function(k){try{Object.defineProperty(navigator,k,{get:function(){return undefined;},configurable:true});}catch(e){}});
-Object.defineProperty(navigator,'platform',{get:function(){return 'Win32';}});
-Object.defineProperty(navigator,'vendor',{get:function(){return 'Google Inc.';}});
-Object.defineProperty(navigator,'hardwareConcurrency',{get:function(){return 8;}});
+Object.defineProperty(navigator,'platform',{get:()=>"Win32"});
+Object.defineProperty(navigator,'vendor',{get:()=>"Google Inc."});
+Object.defineProperty(navigator,'hardwareConcurrency',{get:()=>8});
+Object.defineProperty(screen,'width',{get:()=>1920});
+Object.defineProperty(screen,'height',{get:()=>1080});
 var _oFetch=window.fetch.bind(window);
 window.fetch=function(input,init){
   var url=(input instanceof Request)?input.url:''+input;
@@ -169,6 +171,18 @@ window.fetch=function(input,init){
   if(needsProxy){url=toProxy(url);input=(input instanceof Request)?new Request(url,init):url;}
   return _oFetch(input,init);
 };
+var _oXHROpen=XMLHttpRequest.prototype.open;
+XMLHttpRequest.prototype.open=function(method,url,async,user,pass){
+  var u=''+url;
+  if(u.startsWith('http')&&!u.startsWith(_realOrigin) || u.startsWith('//') || (!u.startsWith('data:')&&!u.startsWith('blob:'))) u=toProxy(u);
+  return _oXHROpen.call(this,method,u,async,user,pass);
+};
+var _oOpen=window.open.bind(window);
+window.open=function(url,name,features){return _oOpen(url?toProxy(url):url,name,features);};
+var _oPush=history.pushState.bind(history);
+var _oReplace=history.replaceState.bind(history);
+history.pushState=function(state,title,url){return _oPush(state,title,url?toProxy(url):url);};
+history.replaceState=function(state,title,url){return _oReplace(state,title,url?toProxy(url):url);};
 var _oCreate=document.createElement.bind(document);
 document.createElement=function(tag,opts){
   var el=_oCreate(tag,opts);
@@ -184,6 +198,18 @@ document.createElement=function(tag,opts){
   }
   return el;
 };
+var _mo=new MutationObserver(function(mutations){
+  mutations.forEach(function(m){
+    if(m.type==='attributes' || m.type==='childList'){
+      (m.target.querySelectorAll||function(){}).call(m.target,'[src],[href],[action],[data-src]').forEach(function(el){
+        if(el.src) el.src = toProxy(el.src);
+        if(el.href) el.href = toProxy(el.href);
+        if(el.action) el.action = toProxy(el.action);
+      });
+    }
+  });
+});
+_mo.observe(document.documentElement,{attributes:true,attributeFilter:['src','href','action','data-src'],subtree:true,childList:true});
 })();</script>`;
 }
 
@@ -348,8 +374,6 @@ async function proxyRequest(req, res, targetHref) {
         catch { return res.status(502).send("Decompression error"); }
         let text = buf.toString("utf-8");
         if (isHTML) text = rewriteHTML(text, targetUrl.href);
-        else if (isCSS) text = text;
-        else if (isJS) text = text;
         const out = Buffer.from(text, "utf-8");
         resHeaders["content-length"] = String(out.length);
         res.writeHead(status, resHeaders);
