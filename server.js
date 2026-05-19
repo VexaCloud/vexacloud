@@ -64,8 +64,7 @@ const FORBIDDEN_FILES = new Set([
 ]);
 function isForbidden(assetPath) {
   const resolved = path.resolve(assetPath);
-  if (!resolved.startsWith(STATIC_ROOT + path.sep) && resolved !== STATIC_ROOT)
-    return true;
+  if (!resolved.startsWith(STATIC_ROOT + path.sep) && resolved !== STATIC_ROOT) return true;
   const parts = resolved.toLowerCase().split(path.sep);
   return parts.some(p => FORBIDDEN_FILES.has(p));
 }
@@ -141,9 +140,6 @@ function buildAntiDetectShim(targetOrigin, targetHref) {
 'use strict';
 var _TO=${JSON.stringify(targetOrigin)};
 var _TH=${JSON.stringify(targetHref)};
-var _HOST=${JSON.stringify(u.host)};
-var _HOSTNAME=${JSON.stringify(u.hostname)};
-var _PROTO=${JSON.stringify(u.protocol)};
 var PFX='/proxy/';
 var _realOrigin=self.location.origin;
 if('serviceWorker' in navigator) navigator.serviceWorker.register('/proxy-sw.js',{scope:'/'}).catch(function(){});
@@ -167,78 +163,31 @@ var _fl={get href(){return _TH;},get origin(){return _TO;},get host(){return _fu
 try{Object.defineProperty(window,'location',{get:function(){return _fl;},configurable:false});}catch(e){}
 try{Object.defineProperty(document,'URL',{get:function(){return _TH;},configurable:true});}catch(e){}
 try{Object.defineProperty(document,'baseURI',{get:function(){return _TH;},configurable:true});}catch(e){}
-try{Object.defineProperty(document,'domain',{get:function(){return _HOSTNAME;},set:function(){},configurable:true});}catch(e){}
-try{Object.defineProperty(document,'referrer',{get:function(){return '';},configurable:true});}catch(e){}
-['webdriver','__webdriver_script_fn','__driver_evaluate','_selenium','callSelenium','_WEBDRIVER_ELEM_CACHE','__fxdriver_evaluate','__selenium_evaluate','__webdriver_evaluate'].forEach(function(k){try{Object.defineProperty(navigator,k,{get:function(){return undefined;},configurable:true});}catch(e){}});
+try{Object.defineProperty(document,'domain',{get:function(){return _fu.hostname;},set:function(){},configurable:true});}catch(e){}
 var _oFetch=window.fetch.bind(window);
 window.fetch=function(input,init){
   var url=(input instanceof Request)?input.url:''+input;
   var needsProxy=false;
-  if(url.startsWith('http://')||url.startsWith('https://')) needsProxy=!url.startsWith(_realOrigin+'/');
+  if(url.startsWith('http://')||url.startsWith('https://')) needsProxy=!url.startsWith(_realOrigin);
   else if(url.startsWith('//') || (!url.startsWith('data:')&&!url.startsWith('blob:')&&!url.startsWith('javascript:')&&!url.startsWith('#'))) needsProxy=true;
   if(needsProxy){url=toProxy(url);input=(input instanceof Request)?new Request(url,init):url;}
   return _oFetch(input,init);
 };
-var _oXHROpen=XMLHttpRequest.prototype.open;
-XMLHttpRequest.prototype.open=function(method,url,async,user,pass){
-  var u=''+url;
-  var needsProxy=false;
-  if(u.startsWith('http://')||u.startsWith('https://')) needsProxy=!u.startsWith(_realOrigin+'/');
-  else if(u.startsWith('//') || (!u.startsWith('data:')&&!u.startsWith('blob:'))) needsProxy=true;
-  if(needsProxy) u=toProxy(u);
-  return _oXHROpen.call(this,method,u,async===undefined?true:async,user,pass);
-};
-var _oWS=window.WebSocket;
-window.WebSocket=function(url,protocols){
-  var u=(''+url).replace(/^ws:/,'wss:');
-  return protocols?new _oWS(u,protocols):new _oWS(u);
-};
-var _oOpen=window.open.bind(window);
-window.open=function(url,name,features){return _oOpen(url?toProxy(url):url,name,features);};
 var _oCreate=document.createElement.bind(document);
 document.createElement=function(tag,opts){
   var el=_oCreate(tag,opts);
   var t=(''+tag).toLowerCase();
-  if(['script','img','iframe','audio','video','source','track','embed','input','object'].includes(t)){
-    try{Object.defineProperty(el,'src',{set:function(v){el.setAttribute('src',toProxy(''+v));},get:function(){return stripProxy(el.getAttribute('src')||'');},configurable:true});}catch(e){}
+  if(['script','img','iframe','audio','video','source','embed','object'].includes(t)){
+    Object.defineProperty(el,'src',{set:function(v){el.setAttribute('src',toProxy(''+v));},get:function(){return stripProxy(el.getAttribute('src')||'');},configurable:true});
   }
   if(t==='link'||t==='a'){
-    try{Object.defineProperty(el,'href',{set:function(v){el.setAttribute('href',toProxy(''+v));},get:function(){return stripProxy(el.getAttribute('href')||'');},configurable:true});}catch(e){}
+    Object.defineProperty(el,'href',{set:function(v){el.setAttribute('href',toProxy(''+v));},get:function(){return stripProxy(el.getAttribute('href')||'');},configurable:true});
   }
   if(t==='form'){
-    try{Object.defineProperty(el,'action',{set:function(v){el.setAttribute('action',toProxy(''+v));},get:function(){return stripProxy(el.getAttribute('action')||'');},configurable:true});}catch(e){}
-  }
-  if(t==='iframe'){
-    try{Object.defineProperty(el,'src',{set:function(v){el.setAttribute('src',toProxy(''+v));},get:function(){return stripProxy(el.getAttribute('src')||'');},configurable:true});}catch(e){}
+    Object.defineProperty(el,'action',{set:function(v){el.setAttribute('action',toProxy(''+v));},get:function(){return stripProxy(el.getAttribute('action')||'');},configurable:true});
   }
   return el;
 };
-function patchEl(el){
-  if(el.nodeType!==1)return;
-  ['src','href','action','data','poster','srcset','data-src','data-original'].forEach(function(attr){
-    var v=el.getAttribute&&el.getAttribute(attr);
-    if(!v)return;
-    if(attr==='srcset'){
-      var rw=v.split(',').map(function(p){var parts=p.trim().split(/\s+/);parts[0]=toProxy(parts[0]);return parts.join(' ');}).join(', ');
-      if(rw!==v)el.setAttribute('srcset',rw);
-    } else {
-      var p=toProxy(v);
-      if(p!==v)el.setAttribute(attr,p);
-    }
-  });
-}
-var _mo=new MutationObserver(function(mutations){
-  mutations.forEach(function(m){
-    if(m.type==='attributes') patchEl(m.target);
-    else if(m.type==='childList') m.addedNodes.forEach(function(n){
-      if(n.nodeType!==1)return;
-      patchEl(n);
-      if(n.querySelectorAll) n.querySelectorAll('[src],[href],[action],[data],[poster],[srcset],[data-src]').forEach(patchEl);
-    });
-  });
-});
-function startMO(){_mo.observe(document.documentElement,{attributes:true,attributeFilter:['src','href','action','data','poster','srcset','data-src'],subtree:true,childList:true});}
-if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',startMO); else startMO();
 })();</script>`;
 }
 
@@ -247,20 +196,6 @@ function resolveAndProxy(rawUrl, base) {
   if (!s || s.startsWith("data:") || s.startsWith("blob:") || s.startsWith("javascript:") || s.startsWith("#") || s.startsWith("mailto:") || s.startsWith("tel:") || s.startsWith("/proxy/")) return rawUrl;
   try { return "/proxy/" + new URL(s, base).href; }
   catch { return rawUrl; }
-}
-
-function rewriteCSS(css, base) {
-  css = css.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (_, q, u) => `url(${q}${resolveAndProxy(u.trim(), base)}${q})`);
-  css = css.replace(/@import\s+(['"])([^'"]+)\1/gi, (_, q, u) => `@import ${q}${resolveAndProxy(u, base)}${q}`);
-  css = css.replace(/@import\s+url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (_, q, u) => `@import url(${q}${resolveAndProxy(u, base)}${q})`);
-  return css;
-}
-
-function rewriteInlineJS(js, base) {
-  return js.replace(/(['"`])(https?:\/\/[^'"`\s\r\n]{4,})\1/g, (m, q, url) => {
-    try { return `${q}/proxy/${new URL(url, base).href}${q}`; }
-    catch { return m; }
-  });
 }
 
 function rewriteHTML(html, targetHref) {
@@ -275,10 +210,8 @@ function rewriteHTML(html, targetHref) {
     }).join(", ");
     return `${eq}${q}${rw}${q}`;
   });
-  html = html.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (_, o, css, c) => `${o}${rewriteCSS(css, base)}${c}`);
-  html = html.replace(/(\sstyle\s*=\s*)(['"])([\s\S]*?)\2/gi, (_, eq, q, css) => `${eq}${q}${rewriteCSS(css, base)}${q}`);
-  html = html.replace(/(<script\b(?![^>]*\bsrc\b)[^>]*>)([\s\S]*?)(<\/script>)/gi, (_, o, js, c) => `${o}${rewriteInlineJS(js, base)}${c}`);
-  const injection = `${buildAntiDetectShim(base.origin, targetHref)}\n<base href="/proxy/${base.origin}/">`;
+  html = html.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (_, o, css, c) => `${o}${css.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (_, q, u) => `url(${q}${resolveAndProxy(u, base)}${q})`)}${c}`);
+  const injection = buildAntiDetectShim(base.origin, targetHref) + "\n<base href=\"/proxy/" + base.origin + "/\">";
   if (/<head\b/i.test(html)) {
     html = html.replace(/(<head\b[^>]*>)/i, `$1\n${injection}`);
   } else if (/<html\b/i.test(html)) {
@@ -305,7 +238,7 @@ function decompress(proxyRes) {
 }
 
 const HOP_BY_HOP = new Set(["connection","keep-alive","proxy-authenticate","proxy-authorization","te","trailers","transfer-encoding","upgrade","content-encoding","content-length"]);
-const STRIP_RES = new Set(["content-security-policy","content-security-policy-report-only","x-frame-options","strict-transport-security","x-content-type-options","permissions-policy","cross-origin-opener-policy","cross-origin-embedder-policy","cross-origin-resource-policy","expect-ct","referrer-policy","timing-allow-origin","report-to","nel"]);
+const STRIP_RES = new Set(["content-security-policy","content-security-policy-report-only","x-frame-options","strict-transport-security","x-content-type-options","permissions-policy","cross-origin-opener-policy","cross-origin-embedder-policy","cross-origin-resource-policy","expect-ct","referrer-policy"]);
 
 function buildRequestHeaders(incoming, targetHost, targetOrigin) {
   const out = {};
@@ -395,10 +328,10 @@ async function proxyRequest(req, res, targetHref) {
       timeout: 30000,
       rejectUnauthorized: false,
     };
-    const proxyReq = protocol.request(options, async proxyRes => {
+    const proxyReq = protocol.request(options, async (proxyRes) => {
       const status = proxyRes.statusCode;
       const resHeaders = buildResponseHeaders(proxyRes.headers, targetUrl.origin);
-      if ([301,302,303,307,308].includes(status) && proxyRes.headers["location"]) {
+      if ([301, 302, 303, 307, 308].includes(status) && proxyRes.headers["location"]) {
         let loc = proxyRes.headers["location"];
         try { loc = new URL(loc, targetUrl).href; } catch {}
         resHeaders["location"] = "/proxy/" + loc;
@@ -418,8 +351,8 @@ async function proxyRequest(req, res, targetHref) {
         catch { return res.status(502).send("Decompression error"); }
         let text = buf.toString("utf-8");
         if (isHTML) text = rewriteHTML(text, targetUrl.href);
-        else if (isCSS) text = rewriteCSS(text, targetUrl);
-        else if (isJS) text = rewriteInlineJS(text, targetUrl);
+        else if (isCSS) text = css.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (_, q, u) => `url(${q}${resolveAndProxy(u, targetUrl)}${q})`);
+        else if (isJS) text = text;
         const out = Buffer.from(text, "utf-8");
         resHeaders["content-length"] = String(out.length);
         res.writeHead(status, resHeaders);
@@ -573,6 +506,7 @@ function loginPage() {
 </script></body></html>`;
 }
 
+// ====================== ROUTES ======================
 app.get("/proxy-sw.js", (_req, res) => {
   res.set("Content-Type", "application/javascript; charset=UTF-8");
   res.set("Service-Worker-Allowed", "/");
@@ -591,9 +525,11 @@ app.get("/banned/:uid.html", async (req, res) => {
 
 app.use("/__api", (_req, res) => res.json({ ok: true }));
 
-app.use("/proxy/*splat", async (req, res) => {
+// Proxy Route - Must come before static handler
+app.use("/proxy/*", async (req, res) => {
   const session = getSession(req, res);
   if (!session) return res.status(401).send(loginPage());
+
   let rawTarget = req.originalUrl.slice("/proxy/".length);
   rawTarget = rawTarget.replace(/^https?%3A/i, m => decodeURIComponent(m));
   if (!rawTarget.startsWith("http://") && !rawTarget.startsWith("https://")) {
@@ -602,20 +538,25 @@ app.use("/proxy/*splat", async (req, res) => {
   await proxyRequest(req, res, rawTarget);
 });
 
+// Static Handler
 app.use(async (req, res) => {
   const userId = assignUserID(req, res);
   const ban = await checkBan(userId);
   if (ban) return res.send(ban);
+
   const session = getSession(req, res);
   if (!session) return res.send(loginPage());
+
   const assetKey = (() => {
     const p = req.path;
     if (p === "/" || p === "") return `${userId}/index.html`;
     if (p.endsWith("/")) return p.slice(1) + "index.html";
     return p.slice(1);
   })();
+
   const assetPath = path.resolve(STATIC_ROOT, assetKey);
   if (isForbidden(assetPath)) return res.status(403).send(forbiddenPage());
+
   try {
     await fs.access(assetPath);
     const mime = getMime(assetKey);
