@@ -175,8 +175,7 @@ window.fetch=function(input,init){
   var url=(input instanceof Request)?input.url:''+input;
   var needsProxy=false;
   if(url.startsWith('http://')||url.startsWith('https://')) needsProxy=!url.startsWith(_realOrigin+'/');
-  else if(url.startsWith('//')) needsProxy=true;
-  else if(!url.startsWith('data:')&&!url.startsWith('blob:')&&!url.startsWith('javascript:')&&!url.startsWith('#')) needsProxy=true;
+  else if(url.startsWith('//') || (!url.startsWith('data:')&&!url.startsWith('blob:')&&!url.startsWith('javascript:')&&!url.startsWith('#'))) needsProxy=true;
   if(needsProxy){url=toProxy(url);input=(input instanceof Request)?new Request(url,init):url;}
   return _oFetch(input,init);
 };
@@ -185,8 +184,7 @@ XMLHttpRequest.prototype.open=function(method,url,async,user,pass){
   var u=''+url;
   var needsProxy=false;
   if(u.startsWith('http://')||u.startsWith('https://')) needsProxy=!u.startsWith(_realOrigin+'/');
-  else if(u.startsWith('//')) needsProxy=true;
-  else if(!u.startsWith('data:')&&!u.startsWith('blob:')) needsProxy=true;
+  else if(u.startsWith('//') || (!u.startsWith('data:')&&!u.startsWith('blob:'))) needsProxy=true;
   if(needsProxy) u=toProxy(u);
   return _oXHROpen.call(this,method,u,async===undefined?true:async,user,pass);
 };
@@ -197,15 +195,11 @@ window.WebSocket=function(url,protocols){
 };
 var _oOpen=window.open.bind(window);
 window.open=function(url,name,features){return _oOpen(url?toProxy(url):url,name,features);};
-var _oPush=history.pushState.bind(history);
-var _oReplace=history.replaceState.bind(history);
-history.pushState=function(state,title,url){return _oPush(state,title,url?toProxy(url):url);};
-history.replaceState=function(state,title,url){return _oReplace(state,title,url?toProxy(url):url);};
 var _oCreate=document.createElement.bind(document);
 document.createElement=function(tag,opts){
   var el=_oCreate(tag,opts);
   var t=(''+tag).toLowerCase();
-  if(['script','img','iframe','audio','video','source','track','embed','input'].includes(t)){
+  if(['script','img','iframe','audio','video','source','track','embed','input','object'].includes(t)){
     try{Object.defineProperty(el,'src',{set:function(v){el.setAttribute('src',toProxy(''+v));},get:function(){return stripProxy(el.getAttribute('src')||'');},configurable:true});}catch(e){}
   }
   if(t==='link'||t==='a'){
@@ -213,6 +207,9 @@ document.createElement=function(tag,opts){
   }
   if(t==='form'){
     try{Object.defineProperty(el,'action',{set:function(v){el.setAttribute('action',toProxy(''+v));},get:function(){return stripProxy(el.getAttribute('action')||'');},configurable:true});}catch(e){}
+  }
+  if(t==='iframe'){
+    try{Object.defineProperty(el,'src',{set:function(v){el.setAttribute('src',toProxy(''+v));},get:function(){return stripProxy(el.getAttribute('src')||'');},configurable:true});}catch(e){}
   }
   return el;
 };
@@ -236,11 +233,11 @@ var _mo=new MutationObserver(function(mutations){
     else if(m.type==='childList') m.addedNodes.forEach(function(n){
       if(n.nodeType!==1)return;
       patchEl(n);
-      if(n.querySelectorAll) n.querySelectorAll('[src],[href],[action],[data],[poster],[srcset]').forEach(patchEl);
+      if(n.querySelectorAll) n.querySelectorAll('[src],[href],[action],[data],[poster],[srcset],[data-src]').forEach(patchEl);
     });
   });
 });
-function startMO(){_mo.observe(document.documentElement,{attributes:true,attributeFilter:['src','href','action','data','poster','srcset'],subtree:true,childList:true});}
+function startMO(){_mo.observe(document.documentElement,{attributes:true,attributeFilter:['src','href','action','data','poster','srcset','data-src'],subtree:true,childList:true});}
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',startMO); else startMO();
 })();</script>`;
 }
@@ -266,7 +263,10 @@ function rewriteInlineJS(js, base) {
   });
 }
 
-function rewriteHTMLAttrs(html, base) {
+function rewriteHTML(html, targetHref) {
+  const base = new URL(targetHref);
+  html = html.replace(/<meta\b[^>]*?http-equiv\s*=\s*['"]?(?:content-security-policy|x-frame-options|x-content-type-options|referrer-policy|cross-origin-opener-policy|cross-origin-embedder-policy)['"]?[^>]*?\/?>/gi, "");
+  html = html.replace(/<base\b[^>]*?\/?>/gi, "");
   html = html.replace(/(<(?:a|link|script|img|iframe|audio|video|source|track|embed|object|form|button|input|area|base|use|image|feImage|meta)\b[^>]*?\s)((?:src|href|action|data|poster|formaction|xlink:href|srcset|data-src|data-original|data-url)\s*=\s*)(['"]?)([^'"\s>]+)\3/gi, (match, pre, attrEq, quote, url) => `${pre}${attrEq}${quote}${resolveAndProxy(url, base)}${quote}`);
   html = html.replace(/(\ssrcset\s*=\s*)(['"])([^'"]+)\2/gi, (_, eq, q, srcset) => {
     const rw = srcset.split(",").map(p => {
@@ -274,18 +274,6 @@ function rewriteHTMLAttrs(html, base) {
       return [resolveAndProxy(u, base), ...rest].join(" ");
     }).join(", ");
     return `${eq}${q}${rw}${q}`;
-  });
-  return html;
-}
-
-function rewriteHTML(html, targetHref) {
-  const base = new URL(targetHref);
-  html = html.replace(/<meta\b[^>]*?http-equiv\s*=\s*['"]?(?:content-security-policy|x-frame-options|x-content-type-options|referrer-policy|cross-origin-opener-policy|cross-origin-embedder-policy)['"]?[^>]*?\/?>/gi, "");
-  html = html.replace(/<base\b[^>]*?\/?>/gi, "");
-  html = rewriteHTMLAttrs(html, base);
-  html = html.replace(/(<meta\b[^>]*?http-equiv\s*=\s*['"]?refresh['"]?[^>]*?content\s*=\s*['"]?)([^'"]+)(['"])/gi, (_, pre, content, post) => {
-    const rw = content.replace(/(url\s*=\s*)([^\s'"]+)/i, (m, eq, u) => `${eq}${resolveAndProxy(u, base)}`);
-    return `${pre}${rw}${post}`;
   });
   html = html.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (_, o, css, c) => `${o}${rewriteCSS(css, base)}${c}`);
   html = html.replace(/(\sstyle\s*=\s*)(['"])([\s\S]*?)\2/gi, (_, eq, q, css) => `${eq}${q}${rewriteCSS(css, base)}${q}`);
