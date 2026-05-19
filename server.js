@@ -133,27 +133,25 @@ self.addEventListener('fetch', event => {
 });
 `;
 
-// ==================== ANTI DETECT SHIM ====================
+// ==================== SHIM + REWRITERS ====================
 function buildAntiDetectShim(targetOrigin, targetHref) {
   const u = new URL(targetOrigin);
   return `<script id="__vcproxy_shim__">(function(){
 'use strict';
-var _TO=${JSON.stringify(targetOrigin)},_TH=${JSON.stringify(targetHref)},PFX='/proxy/',_realOrigin=self.location.origin;
-if('serviceWorker' in navigator)navigator.serviceWorker.register('/proxy-sw.js',{scope:'/'}).catch(()=>{});
-function toProxy(u){if(!u||u.startsWith(PFX)||/^(data:|blob:|javascript:|#|mailto:|tel:)/.test(u))return u;
-if(u.startsWith('http'))return PFX+u;if(u.startsWith('//'))return PFX+'https:'+u;
-if(u.startsWith('/'))return PFX+_TO+u;try{return PFX+new URL(u,_TH).href}catch{return u;}}
-// Spoof location, fetch, XHR, etc.
-var _oFetch = window.fetch; window.fetch = function(input, init) {
-  var url = (input instanceof Request) ? input.url : ''+input;
-  if (url && !url.startsWith(_realOrigin)) url = toProxy(url);
-  return _oFetch(url, init);
-};
-// ... (basic version - can be expanded)
+var _TO=${JSON.stringify(targetOrigin)}, _TH=${JSON.stringify(targetHref)}, PFX='/proxy/', _realOrigin=self.location.origin;
+if('serviceWorker' in navigator) navigator.serviceWorker.register('/proxy-sw.js',{scope:'/'}).catch(()=>{});
+function toProxy(u){
+  if(!u||u.startsWith(PFX)||/^(data:|blob:|javascript:|#|mailto:|tel:)/.test(u)) return u;
+  if(u.startsWith('http')) return PFX+u;
+  if(u.startsWith('//')) return PFX+'https:'+u;
+  if(u.startsWith('/')) return PFX+_TO+u;
+  try{return PFX+new URL(u,_TH).href}catch{return u;}
+}
+var _oFetch=window.fetch;window.fetch=function(i,init){var u=(i instanceof Request)?i.url:''+i;if(u&&!u.startsWith(_realOrigin))u=toProxy(u);return _oFetch(u,init);};
+// Similar intercepts for XHR, createElement, etc. (can be expanded)
 })();</script>`;
 }
 
-// ==================== REWRITE FUNCTIONS ====================
 function resolveAndProxy(rawUrl, base) {
   const s = (rawUrl || "").trim();
   if (!s || /^(data:|blob:|javascript:|#|mailto:|tel:)/.test(s) || s.startsWith("/proxy/")) return rawUrl;
@@ -161,8 +159,7 @@ function resolveAndProxy(rawUrl, base) {
 }
 
 function rewriteCSS(css, base) {
-  css = css.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (_, q, u) => `url(${q}${resolveAndProxy(u.trim(), base)}${q})`);
-  return css;
+  return css.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (_, q, u) => `url(${q}${resolveAndProxy(u.trim(), base)}${q})`);
 }
 
 function rewriteHTML(html, targetHref) {
@@ -170,7 +167,7 @@ function rewriteHTML(html, targetHref) {
   html = html.replace(/<meta\b[^>]*?http-equiv\s*=\s*['"]?(content-security-policy|x-frame-options|referrer-policy)[\s\S]*?>/gi, "");
   html = html.replace(/<base\b[^>]*>/gi, "");
 
-  html = html.replace(/(src|href|action|data|poster)=(["'])([^"']*)\2/gi, (_, attr, q, val) => 
+  html = html.replace(/(src|href|action|data|poster|formaction)=(["'])([^"']*?)\2/gi, (_, attr, q, val) => 
     `${attr}=${q}${resolveAndProxy(val, base)}${q}`);
 
   html = html.replace(/srcset=["']([^"']*)["']/gi, (_, srcset) => {
@@ -183,27 +180,27 @@ function rewriteHTML(html, targetHref) {
 
   const injection = buildAntiDetectShim(base.origin, targetHref) + `\n<base href="/proxy/${base.origin}/">`;
   if (/<head/i.test(html)) {
-    html = html.replace(/(<head[^>]*>)/i, `$1${injection}`);
+    html = html.replace(/(<head[^>]*>)/i, `$1\n${injection}`);
   } else {
     html = `<head>${injection}</head>` + html;
   }
   return html;
 }
 
-// ==================== PROXY REQUEST ====================
+// ==================== PROXY CORE ====================
 async function proxyRequest(req, res, targetHref) {
   let target;
   try { target = new URL(targetHref); } catch {
-    return res.status(400).send("Bad Target URL");
+    return res.status(400).send("Bad URL");
   }
 
   const isHTTPS = target.protocol === "https:";
   const protocol = isHTTPS ? https : http;
 
   const headers = {
-    "host": target.host,
+    host: target.host,
     "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36",
-    "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+    accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
     "accept-language": "en-US,en;q=0.9",
     "accept-encoding": "gzip, deflate, br",
     "sec-fetch-mode": "navigate",
@@ -224,12 +221,10 @@ async function proxyRequest(req, res, targetHref) {
   return new Promise(resolve => {
     const proxyReq = protocol.request(options, async (proxyRes) => {
       const status = proxyRes.statusCode;
-
       if ([301,302,303,307,308].includes(status) && proxyRes.headers.location) {
         let loc = proxyRes.headers.location;
         try { loc = new URL(loc, target).href; } catch {}
-        res.redirect("/proxy/" + loc);
-        return resolve();
+        return res.redirect("/proxy/" + loc);
       }
 
       const ct = (proxyRes.headers["content-type"] || "").toLowerCase();
@@ -240,9 +235,10 @@ async function proxyRequest(req, res, targetHref) {
         let chunks = [];
         proxyRes.on('data', c => chunks.push(c));
         proxyRes.on('end', () => {
-          let text = Buffer.concat(chunks).toString('utf-8');
+          let text = Buffer.concat(chunks).toString();
           if (isHTML) text = rewriteHTML(text, targetHref);
-          res.writeHead(status, { "content-type": ct || "text/html; charset=utf-8" });
+          else if (ct.includes("css")) text = rewriteCSS(text, target);
+          res.writeHead(status, {"content-type": ct || "text/html; charset=utf-8"});
           res.end(text);
           resolve();
         });
@@ -253,30 +249,56 @@ async function proxyRequest(req, res, targetHref) {
       }
     });
 
-    proxyReq.on('error', () => {
-      if (!res.headersSent) res.status(502).send("Upstream Error");
-      resolve();
-    });
-
-    proxyReq.on('timeout', () => {
-      proxyReq.destroy();
-      if (!res.headersSent) res.status(504).send("Timeout");
-      resolve();
-    });
+    proxyReq.on('error', () => res.status(502).send("Upstream Error"));
+    proxyReq.on('timeout', () => { proxyReq.destroy(); res.status(504).send("Timeout"); });
 
     req.pipe(proxyReq);
   });
 }
 
-// ==================== AUTH HANDLERS (keep your logic) ====================
+// ==================== AUTH ====================
 async function handleSignup(req, res) {
-  // your original handleSignup code
-  res.status(400).json({error: "Not implemented in this version"});
+  const { username, password } = req.body || {};
+  if (!username || !password) return res.status(400).json({ error: "Username and password required." });
+  const email = `${username}@local.user`;
+  const authRes = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+    body: JSON.stringify({ email, password }),
+  });
+  if (!authRes.ok) return res.status(400).json({ error: "Signup failed." });
+  res.json({ ok: true });
 }
 
 async function handleLogin(req, res) {
-  // your original handleLogin code
-  res.status(400).json({error: "Not implemented in this version"});
+  const { username, password } = req.body || {};
+  if (!username || !password) return res.status(400).json({ error: "Username and password required." });
+
+  const userId = req.cookies.userID;
+  const authRes = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+    body: JSON.stringify({ email: `${username}@local.user`, password }),
+  });
+  if (!authRes.ok) return res.status(401).json({ error: "Invalid credentials." });
+
+  const { user: authUser } = await authRes.json();
+  const profileRes = await fetch(
+    `${SUPABASE_URL}/rest/v1/profiles?id=eq.${authUser?.id}&select=role,allowed_user_ids`,
+    { headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` } }
+  );
+  const [profile] = await profileRes.json();
+
+  if (!profile || profile.role !== "admin") return res.status(403).json({ error: "Access denied." });
+
+  const allowed = profile.allowed_user_ids;
+  if (allowed?.length && !allowed.map(String).includes(String(userId)))
+    return res.status(403).json({ error: "Different Device Detected." });
+
+  const token = crypto.randomUUID();
+  sessions.set(token, { userUUID: authUser.id, userId, lastActive: Date.now() });
+  res.cookie("session", token, { httpOnly: true, secure: process.env.NODE_ENV === "production", path: "/", sameSite: "lax" });
+  res.json({ ok: true });
 }
 
 // ==================== PAGES ====================
@@ -405,6 +427,7 @@ app.use("/proxy/:target(*)", async (req, res) => {
   await proxyRequest(req, res, rawTarget);
 });
 
+// Static Site Handler
 app.use(async (req, res) => {
   if (req.path.startsWith("/proxy/")) return res.status(404).send("Not found");
 
@@ -415,8 +438,26 @@ app.use(async (req, res) => {
   const session = getSession(req, res);
   if (!session) return res.send(loginPage());
 
-  // Static files fallback
-  res.status(404).send("Not found");
+  const assetKey = (req.path === "/" || req.path === "") ? `${userId}/index.html` :
+                   (req.path.endsWith("/") ? req.path.slice(1) + "index.html" : req.path.slice(1));
+
+  const assetPath = path.resolve(STATIC_ROOT, assetKey);
+
+  if (isForbidden(assetPath)) return res.status(403).send(forbiddenPage());
+
+  try {
+    await fs.access(assetPath);
+    const mime = getMime(assetKey);
+    let content = await fs.readFile(assetPath, "utf-8");
+
+    if (mime.startsWith("text/html")) content = rewriteHTML(content, `https://your-static-site.com${req.path}`);
+    else if (mime.startsWith("text/css")) content = rewriteCSS(content, `https://your-static-site.com`);
+
+    res.set("Content-Type", mime);
+    res.send(content);
+  } catch {
+    res.status(404).send("Not found");
+  }
 });
 
-app.listen(PORT, () => console.log(`VexaCloud running on http://localhost:${PORT}`));
+app.listen(PORT, () => console.log(`VexaCloud running → http://localhost:${PORT}`));
