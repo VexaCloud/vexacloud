@@ -57,11 +57,7 @@ const MIME = {
 };
 const getMime = (p) => MIME[path.extname(p).toLowerCase().slice(1)] || "application/octet-stream";
 
-const FORBIDDEN_FILES = new Set([
-  "server.js",".env","package.json","package-lock.json","yarn.lock",
-  "tsconfig.json","readme.md","dockerfile",".dockerignore",
-  ".git","node_modules",".npmrc",".yarnrc","storage",
-]);
+const FORBIDDEN_FILES = new Set(["server.js",".env","package.json","package-lock.json","yarn.lock","tsconfig.json","readme.md","dockerfile",".dockerignore",".git","node_modules",".npmrc",".yarnrc","storage"]);
 function isForbidden(assetPath) {
   const resolved = path.resolve(assetPath);
   if (!resolved.startsWith(STATIC_ROOT + path.sep) && resolved !== STATIC_ROOT) return true;
@@ -97,8 +93,7 @@ function targetOriginFromReferer(referer) {
 }
 function resolveToProxy(url, targetOrigin) {
   const s = '' + url;
-  if (!s || s.startsWith(PFX) || s.startsWith('data:') || s.startsWith('blob:') ||
-      s.startsWith('javascript:') || s.startsWith('#') || s.startsWith('mailto:') || s.startsWith('tel:')) return s;
+  if (!s || s.startsWith(PFX) || s.startsWith('data:') || s.startsWith('blob:') || s.startsWith('javascript:') || s.startsWith('#') || s.startsWith('mailto:') || s.startsWith('tel:')) return s;
   if (s.startsWith('http://') || s.startsWith('https://')) return PFX + s;
   if (s.startsWith('//')) return PFX + 'https:' + s;
   if (s.startsWith('/') && targetOrigin) return PFX + targetOrigin + s;
@@ -162,6 +157,9 @@ try{Object.defineProperty(window,'location',{get:function(){return _fl;},configu
 try{Object.defineProperty(document,'URL',{get:function(){return _TH;},configurable:true});}catch(e){}
 try{Object.defineProperty(document,'domain',{get:function(){return _fu.hostname;},set:function(){},configurable:true});}catch(e){}
 ['webdriver','__webdriver_script_fn','__driver_evaluate','_selenium','callSelenium','_WEBDRIVER_ELEM_CACHE','__fxdriver_evaluate','__selenium_evaluate','__webdriver_evaluate'].forEach(function(k){try{Object.defineProperty(navigator,k,{get:function(){return undefined;},configurable:true});}catch(e){}});
+Object.defineProperty(navigator,'platform',{get:function(){return 'Win32';}});
+Object.defineProperty(navigator,'vendor',{get:function(){return 'Google Inc.';}});
+Object.defineProperty(navigator,'hardwareConcurrency',{get:function(){return 8;}});
 var _oFetch=window.fetch.bind(window);
 window.fetch=function(input,init){
   var url=(input instanceof Request)?input.url:''+input;
@@ -180,6 +178,9 @@ document.createElement=function(tag,opts){
   }
   if(t==='link'||t==='a'){
     Object.defineProperty(el,'href',{set:function(v){el.setAttribute('href',toProxy(''+v));},get:function(){return stripProxy(el.getAttribute('href')||'');},configurable:true});
+  }
+  if(t==='form'){
+    Object.defineProperty(el,'action',{set:function(v){el.setAttribute('action',toProxy(''+v));},get:function(){return stripProxy(el.getAttribute('action')||'');},configurable:true});
   }
   return el;
 };
