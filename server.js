@@ -102,9 +102,7 @@ function resolveToProxy(url, targetOrigin) {
   if (s.startsWith('http://') || s.startsWith('https://')) return PFX + s;
   if (s.startsWith('//')) return PFX + 'https:' + s;
   if (s.startsWith('/') && targetOrigin) return PFX + targetOrigin + s;
-  if (targetOrigin) {
-    try { return PFX + new URL(s, targetOrigin).href; } catch {}
-  }
+  if (targetOrigin) try { return PFX + new URL(s, targetOrigin).href; } catch {}
   return s;
 }
 self.addEventListener('fetch', (event) => {
@@ -113,7 +111,7 @@ self.addEventListener('fetch', (event) => {
   if (url.includes('/__auth') || url.includes('/__api') || url.includes('/proxy-sw.js') || url.includes('/banned/')) return;
   if (url.startsWith(MY_ORIGIN + PFX)) return;
   if (!url.startsWith(MY_ORIGIN)) {
-    event.respondWith(fetch(MY_ORIGIN + PFX + url, {method: req.method, headers: req.headers, body: ['GET','HEAD'].includes(req.method)?undefined:req.body, redirect:'follow', credentials:'include', mode:'cors'}).catch(() => new Response('SW error',{status:502})));
+    event.respondWith(fetch(MY_ORIGIN + PFX + url, {method:req.method,headers:req.headers,body:['GET','HEAD'].includes(req.method)?undefined:req.body,redirect:'follow',credentials:'include',mode:'cors'}).catch(()=>new Response('SW error',{status:502})));
     return;
   }
   const referer = req.referrer || req.headers.get('referer') || '';
@@ -129,7 +127,7 @@ self.addEventListener('fetch', (event) => {
     const urlObj = new URL(url);
     const targetUrl = targetOrigin + urlObj.pathname + urlObj.search;
     const proxied = MY_ORIGIN + PFX + targetUrl;
-    event.respondWith(fetch(proxied, {method: req.method, headers: req.headers, body: ['GET','HEAD'].includes(req.method)?undefined:req.body, redirect:'follow', credentials:'include', mode:'cors'}).catch(() => new Response('SW error',{status:502})));
+    event.respondWith(fetch(proxied, {method:req.method,headers:req.headers,body:['GET','HEAD'].includes(req.method)?undefined:req.body,redirect:'follow',credentials:'include',mode:'cors'}).catch(()=>new Response('SW error',{status:502})));
   }
 });
 `;
@@ -162,8 +160,8 @@ var _fu=new URL(_TH);
 var _fl={get href(){return _TH;},get origin(){return _TO;},get host(){return _fu.host;},get hostname(){return _fu.hostname;},get port(){return _fu.port;},get pathname(){return _fu.pathname;},get search(){return _fu.search;},get hash(){return _fu.hash;},get protocol(){return _fu.protocol;},assign:function(u){_rl.assign(toProxy(u));},replace:function(u){_rl.replace(toProxy(u));},reload:function(){_rl.reload();},toString:function(){return _TH;}};
 try{Object.defineProperty(window,'location',{get:function(){return _fl;},configurable:false});}catch(e){}
 try{Object.defineProperty(document,'URL',{get:function(){return _TH;},configurable:true});}catch(e){}
-try{Object.defineProperty(document,'baseURI',{get:function(){return _TH;},configurable:true});}catch(e){}
 try{Object.defineProperty(document,'domain',{get:function(){return _fu.hostname;},set:function(){},configurable:true});}catch(e){}
+['webdriver','__webdriver_script_fn','__driver_evaluate','_selenium','callSelenium','_WEBDRIVER_ELEM_CACHE','__fxdriver_evaluate','__selenium_evaluate','__webdriver_evaluate'].forEach(function(k){try{Object.defineProperty(navigator,k,{get:function(){return undefined;},configurable:true});}catch(e){}});
 var _oFetch=window.fetch.bind(window);
 window.fetch=function(input,init){
   var url=(input instanceof Request)?input.url:''+input;
@@ -182,9 +180,6 @@ document.createElement=function(tag,opts){
   }
   if(t==='link'||t==='a'){
     Object.defineProperty(el,'href',{set:function(v){el.setAttribute('href',toProxy(''+v));},get:function(){return stripProxy(el.getAttribute('href')||'');},configurable:true});
-  }
-  if(t==='form'){
-    Object.defineProperty(el,'action',{set:function(v){el.setAttribute('action',toProxy(''+v));},get:function(){return stripProxy(el.getAttribute('action')||'');},configurable:true});
   }
   return el;
 };
@@ -257,9 +252,10 @@ function buildRequestHeaders(incoming, targetHost, targetOrigin) {
   }
   out.host = targetHost;
   out["user-agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
+  out["accept-language"] = "en-US,en;q=0.9";
   out["sec-fetch-mode"] = "navigate";
   out["sec-fetch-site"] = "none";
-  out["sec-fetch-dest"] = "iframe";
+  out["sec-fetch-dest"] = "document";
   out["accept-encoding"] = "gzip, deflate, br";
   delete out["x-forwarded-for"];
   delete out["x-forwarded-host"];
@@ -328,10 +324,10 @@ async function proxyRequest(req, res, targetHref) {
       timeout: 30000,
       rejectUnauthorized: false,
     };
-    const proxyReq = protocol.request(options, async (proxyRes) => {
+    const proxyReq = protocol.request(options, async proxyRes => {
       const status = proxyRes.statusCode;
       const resHeaders = buildResponseHeaders(proxyRes.headers, targetUrl.origin);
-      if ([301, 302, 303, 307, 308].includes(status) && proxyRes.headers["location"]) {
+      if ([301,302,303,307,308].includes(status) && proxyRes.headers["location"]) {
         let loc = proxyRes.headers["location"];
         try { loc = new URL(loc, targetUrl).href; } catch {}
         resHeaders["location"] = "/proxy/" + loc;
@@ -351,7 +347,7 @@ async function proxyRequest(req, res, targetHref) {
         catch { return res.status(502).send("Decompression error"); }
         let text = buf.toString("utf-8");
         if (isHTML) text = rewriteHTML(text, targetUrl.href);
-        else if (isCSS) text = css.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (_, q, u) => `url(${q}${resolveAndProxy(u, targetUrl)}${q})`);
+        else if (isCSS) text = text;
         else if (isJS) text = text;
         const out = Buffer.from(text, "utf-8");
         resHeaders["content-length"] = String(out.length);
@@ -364,7 +360,7 @@ async function proxyRequest(req, res, targetHref) {
       resolve();
     });
     proxyReq.on("error", () => { if (!res.headersSent) res.status(502).send("Proxy error"); resolve(); });
-    proxyReq.on("timeout", () => { proxyReq.destroy(); if (!res.headersSent) res.status(504).send("Timeout"); resolve(); });
+    proxyReq.on("timeout", () => { proxyReq.destroy(); if (!res.headersSent) res.status(504).send("Gateway timeout"); resolve(); });
     if (body) proxyReq.write(body);
     proxyReq.end();
   });
@@ -525,7 +521,6 @@ app.get("/banned/:uid.html", async (req, res) => {
 
 app.use("/__api", (_req, res) => res.json({ ok: true }));
 
-// Proxy Route - Must come before static handler
 app.use("/proxy/*", async (req, res) => {
   const session = getSession(req, res);
   if (!session) return res.status(401).send(loginPage());
@@ -538,7 +533,6 @@ app.use("/proxy/*", async (req, res) => {
   await proxyRequest(req, res, rawTarget);
 });
 
-// Static Handler
 app.use(async (req, res) => {
   const userId = assignUserID(req, res);
   const ban = await checkBan(userId);
