@@ -490,11 +490,100 @@ async function handleLogin(req, res) {
 }
 
 function loginPage() {
-  return `<!DOCTYPE html><html><head><title>VexaCloud | Login</title><link rel="icon" href="https://vexacloud-assets.github.io/images/favicon.png"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box;margin:0;padding:0}#ov{position:fixed;inset:0;background:#0b1020;z-index:2147483647;display:flex;justify-content:center;align-items:center;font-family:Arial,sans-serif;color:#f5f5f5}#ld{display:flex;flex-direction:column;align-items:center;gap:20px}.co{background:#151a2b;padding:24px;border-radius:8px;width:100%;max-width:420px;box-shadow:0 0 20px rgba(0,0,0,.4)}.tab,.tc{display:none}.tc.active{display:block}</style></head><body><div id="ov">... (login page content same as before - truncated for brevity, keep your original loginPage if you prefer) ...</div></body></html>`;
+  return `<!DOCTYPE html>
+<html><head>
+  <title>VexaCloud | Login</title>
+  <link rel="icon" href="https://vexacloud-assets.github.io/images/favicon.png">
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <script>(function(){
+    function sc(n,v,d){var e=new Date();e.setTime(e.getTime()+d*864e5);document.cookie=n+'='+v+'; expires='+e.toUTCString()+'; path=/; SameSite=Lax';}
+    function gc(n){var m=document.cookie.match(new RegExp('(^| )'+n+'=([^;]+)'));return m?m[2]:null;}
+    var uid=gc('userID');
+    if(!uid){uid=String(100000+Math.floor(Math.random()*900000));sc('userID',uid,365);}
+    var desired='/'+uid+'/';
+    fetch('/banned/'+uid+'.html',{method:'HEAD',cache:'no-store',redirect:'manual'})
+      .then(function(r){if(r.ok&&r.type==='basic'&&!r.redirected)window.location.replace('/banned/'+uid+'.html');
+        else if(window.location.pathname!==desired)history.replaceState(null,'',desired);})
+      .catch(function(){if(window.location.pathname!==desired)history.replaceState(null,'',desired);});
+  })();</script>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    #ov{position:fixed;inset:0;background:#0b1020;z-index:2147483647;display:flex;justify-content:center;align-items:center;font-family:Arial,sans-serif;color:#f5f5f5;overflow:auto}
+    #ld{display:flex;flex-direction:column;align-items:center;gap:20px}
+    .lt{font-size:24px;font-weight:700;color:#4f8cff;letter-spacing:2px;text-transform:uppercase}
+    .sp{width:44px;height:44px;border:4px solid #1e2a45;border-top-color:#4f8cff;border-radius:50%;animation:spin .8s linear infinite}
+    .ls{font-size:14px;color:#556;letter-spacing:1px}
+    #bx{display:none;width:100%}
+    .co{background:#151a2b;padding:24px;border-radius:8px;width:100%;max-width:420px;box-shadow:0 0 20px rgba(0,0,0,.4);margin:20px auto}
+    h1{text-align:center;margin-bottom:16px;font-size:20px}
+    .tabs{display:flex;margin-bottom:16px;border-bottom:1px solid #333}
+    .tab{flex:1;text-align:center;padding:8px 0;cursor:pointer;border-bottom:2px solid transparent;color:#aaa;user-select:none}
+    .tab.active{border-bottom-color:#4f8cff;color:#fff;font-weight:700}
+    .tc{display:none}.tc.active{display:block}
+    label{display:block;margin:10px 0 4px;font-size:14px}
+    input{width:100%;padding:8px;border-radius:4px;border:1px solid #333;background:#0f1422;color:#f5f5f5;font-size:14px}
+    button{margin-top:16px;width:100%;padding:10px;border:none;border-radius:4px;background:#4f8cff;color:#fff;font-size:15px;cursor:pointer}
+    button:hover{background:#3a6fd1}
+    .msg{margin-top:10px;font-size:14px;min-height:18px}
+    .err{color:#ff6b6b}.ok{color:#4cd964}
+    @keyframes spin{to{transform:rotate(360deg)}}
+  </style>
+</head><body>
+<div id="ov">
+  <div id="ld"><div class="lt">VexaCloud</div><div class="sp"></div><div class="ls">Loading secure session…</div></div>
+  <div id="bx"><div class="co">
+    <h1>VexaCloud | User</h1>
+    <div class="tabs">
+      <div class="tab" data-tab="su">Create Account</div>
+      <div class="tab active" data-tab="li">Log In</div>
+    </div>
+    <div id="su" class="tc">
+      <label>Username</label><input type="text" id="su-u" autocomplete="username">
+      <label>Password</label><input type="password" id="su-p" autocomplete="new-password">
+      <button id="su-b">Create Account</button><div id="su-m" class="msg"></div>
+    </div>
+    <div id="li" class="tc active">
+      <label>Username</label><input type="text" id="li-u" autocomplete="username">
+      <label>Password</label><input type="password" id="li-p" autocomplete="current-password">
+      <button id="li-b">Log In</button><div id="li-m" class="msg"></div>
+    </div>
+  </div></div>
+</div>
+<script>
+  document.querySelectorAll('.tab').forEach(function(t){t.addEventListener('click',function(){
+    document.querySelectorAll('.tab,.tc').forEach(function(e){e.classList.remove('active');});
+    t.classList.add('active');document.getElementById(t.dataset.tab).classList.add('active');
+  });});
+  async function post(url,body,m){
+    m.textContent='';
+    var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    var d=await r.json();
+    if(!r.ok){m.textContent=d.error||'Failed.';m.className='msg err';return null;}
+    return d;
+  }
+  document.getElementById('su-b').onclick=async function(){
+    var m=document.getElementById('su-m');
+    var d=await post('/__auth/signup',{username:document.getElementById('su-u').value.trim(),password:document.getElementById('su-p').value},m);
+    if(d){m.textContent='Account pending approval.';m.className='msg ok';}
+  };
+  document.getElementById('li-b').onclick=async function(){
+    var m=document.getElementById('li-m');
+    var d=await post('/__auth/login',{username:document.getElementById('li-u').value.trim(),password:document.getElementById('li-p').value},m);
+    if(d){m.textContent='Welcome – Loading…';m.className='msg ok';setTimeout(function(){location.reload();},800);}
+  };
+  window.addEventListener('load',function(){
+    document.getElementById('ld').style.display='none';
+    document.getElementById('bx').style.display='block';
+  });
+</script></body></html>`;
 }
 
 function forbiddenPage() {
-  return `<!DOCTYPE html><html><head><title>403 Forbidden</title><style>body{font-family:system-ui;text-align:center;padding:120px}h1{font-size:120px;color:#d93025}</style></head><body><h1>403</h1><p>Access Denied</p><a href="/">Return Home</a></body></html>`;
+  return `<!DOCTYPE html><html lang="en"><head>
+  <link rel="icon" href="https://vexacloud-assets.github.io/images/favicon.png">
+  <meta charset="UTF-8"><title>403 Forbidden</title>
+  <style>body{font-family:system-ui,sans-serif;background:#f8f9fa;text-align:center;padding:120px 20px}h1{font-size:120px;margin:0;color:#d93025;font-weight:300}p{font-size:24px;margin:16px 0 32px}.btn{display:inline-block;padding:14px 28px;background:#1a73e8;color:#fff;text-decoration:none;border-radius:8px;font-size:16px}</style>
+</head><body><h1>403</h1><p><strong>Access Denied</strong></p><a href="/" class="btn">Return to Homepage</a></body></html>`;
 }
 
 app.get("/proxy-sw.js", (req, res) => {
