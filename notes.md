@@ -1,1 +1,0 @@
-Your not making it better, your making it worse. On sites like xbox, the top bar doesn't appear correctly and it detects your in a proxy. On crazygames.com none of the logos on the Sidebar appear properly and when you press a game it takes you out of the proxy to the game. Please make it work!
