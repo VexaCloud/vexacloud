@@ -150,234 +150,308 @@ function buildAntiDetectShim(targetOrigin, targetHref) {
 const PFX = '/proxy/';
 const _TO = ${JSON.stringify(targetOrigin)};
 const _TH = ${JSON.stringify(targetHref)};
-const _MY = location.origin; // our real proxy origin
+const _MY = (function(){ try { return _realLocation.origin; } catch(e){ return ''; } })();
+
+// Save real location/history BEFORE any overrides
+const _realLocation = Object.getOwnPropertyDescriptor(window, 'location')
+  ? Object.getOwnPropertyDescriptor(window, 'location').get.call(window)
+  : window.location;
+const _rPush = history.pushState.bind(history);
+const _rReplace = history.replaceState.bind(history);
 
 // ---- Register Service Worker ----
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/proxy-sw.js', {scope:'/'}).catch(()=>{});
+  navigator.serviceWorker.register('/proxy-sw.js', {scope:'/'}).catch(function(){});
 }
 
-// ---- URL rewriting helper ----
+// ---- URL helpers ----
+function isSkip(s) {
+  if (!s) return true;
+  return s.startsWith(PFX) || s.startsWith('data:') || s.startsWith('blob:')
+    || s.startsWith('javascript:') || s.startsWith('#')
+    || s.startsWith('mailto:') || s.startsWith('tel:');
+}
+
 function toProxy(u) {
   if (!u) return u;
-  const s = '' + u;
-  if (!s || s.startsWith(PFX) || s.startsWith('data:') || s.startsWith('blob:') || s.startsWith('javascript:') || s.startsWith('#') || s.startsWith('mailto:') || s.startsWith('tel:')) return s;
+  var s = '' + u;
+  if (isSkip(s)) return s;
   if (s.startsWith('http://') || s.startsWith('https://')) return PFX + s;
   if (s.startsWith('//')) return PFX + 'https:' + s;
   if (s.startsWith('/')) return PFX + _TO + s;
-  try { return PFX + new URL(s, _TH).href; } catch { return s; }
+  try { return PFX + new URL(s, _TH).href; } catch(e) { return s; }
 }
 
-// ---- Spoof window.location fully ----
-// Build a proper Location-like object that sites can deeply inspect
-const _locProto = {
-  get href() { return _TH; },
-  get origin() { return _TO; },
-  get protocol() { return new URL(_TH).protocol; },
-  get host() { return new URL(_TH).host; },
-  get hostname() { return new URL(_TH).hostname; },
-  get port() { return new URL(_TH).port; },
-  get pathname() { return new URL(_TH).pathname; },
-  get search() { return new URL(_TH).search; },
-  get hash() { return new URL(_TH).hash; },
-  assign(u) { window.location.href = toProxy(u); },
-  replace(u) { history.replaceState(null, '', toProxy(u)); },
-  reload() { location.reload(); },
-  toString() { return _TH; },
-};
+// Un-proxy a URL that may have accidentally gotten our proxy host embedded
+// e.g. returnUrl=https%3A%2F%2Fproxy.host%2Fproxy%2Fhttps%3A%2F%2Fxbox.com
+function unproxy(s) {
+  if (!s) return s;
+  // Decode then strip leading proxy host + /proxy/
+  try {
+    var decoded = decodeURIComponent(s);
+    var pfxFull = _MY + '/' + PFX; // e.g. https://host.com/proxy/
+    if (decoded.startsWith(pfxFull)) return decoded.slice(pfxFull.length);
+    var pfxShort = '/' + PFX;      // /proxy/
+    if (decoded.startsWith(pfxShort)) return decoded.slice(pfxShort.length);
+  } catch(e) {}
+  return s;
+}
+
+// Rewrite query params that contain encoded proxy-origin URLs back to target-origin
+function fixQueryParams(url) {
+  try {
+    var u = new URL(url, _TH);
+    var changed = false;
+    u.searchParams.forEach(function(val, key) {
+      var clean = unproxy(val);
+      if (clean !== val) { u.searchParams.set(key, clean); changed = true; }
+    });
+    return changed ? u.href : url;
+  } catch(e) { return url; }
+}
+
+// Navigate within the proxy
+function navigate(url, replace) {
+  var proxied = toProxy(url);
+  if (replace) {
+    _rReplace(null, '', proxied);
+    // Force real navigation for non-SPA pages
+    _realLocation.replace(proxied);
+  } else {
+    _rPush(null, '', proxied);
+    _realLocation.assign(proxied);
+  }
+}
+
+// ---- Spoof window.location ----
+// We inherit from the real Location prototype so instanceof checks pass
+var _parsedTH = (function() {
+  try { return new URL(_TH); } catch(e) { return {}; }
+})();
+
+var _locSpoof = Object.create(
+  Object.getPrototypeOf(_realLocation)
+);
+['href','origin','protocol','host','hostname','port','pathname','search','hash'].forEach(function(k) {
+  Object.defineProperty(_locSpoof, k, {
+    get: function() { return _parsedTH[k] || ''; },
+    configurable: true, enumerable: true
+  });
+});
+_locSpoof.assign  = function(u) { navigate(u, false); };
+_locSpoof.replace = function(u) { navigate(u, true); };
+_locSpoof.reload  = function() { _realLocation.reload(); };
+_locSpoof.toString = function() { return _TH; };
 
 try {
   Object.defineProperty(window, 'location', {
-    get: () => _locProto,
-    set: (v) => { history.pushState(null, '', toProxy(String(v))); },
+    get: function() { return _locSpoof; },
+    set: function(v) { navigate(String(v), false); },
     configurable: true,
   });
 } catch(e) {}
 
-// ---- Spoof document.location too ----
 try {
   Object.defineProperty(document, 'location', {
-    get: () => _locProto,
+    get: function() { return _locSpoof; },
     configurable: true,
   });
 } catch(e) {}
 
-// ---- Spoof document.domain ----
+// ---- Spoof document.domain / referrer ----
 try {
-  const _hn = new URL(_TO).hostname;
-  Object.defineProperty(document, 'domain', { get: () => _hn, configurable: true });
+  Object.defineProperty(document, 'domain', {
+    get: function() { return _parsedTH.hostname || ''; },
+    configurable: true,
+  });
 } catch(e) {}
-
-// ---- Spoof document.referrer ----
 try {
-  Object.defineProperty(document, 'referrer', { get: () => '', configurable: true });
+  Object.defineProperty(document, 'referrer', {
+    get: function() { return ''; },
+    configurable: true,
+  });
 } catch(e) {}
 
 // ---- History API ----
-const _rPush = history.pushState.bind(history);
-const _rReplace = history.replaceState.bind(history);
-history.pushState = (a, b, u) => _rPush(a, b, u ? toProxy(u) : u);
-history.replaceState = (a, b, u) => _rReplace(a, b, u ? toProxy(u) : u);
+history.pushState = function(a, b, u) {
+  return _rPush(a, b, u ? toProxy(u) : u);
+};
+history.replaceState = function(a, b, u) {
+  return _rReplace(a, b, u ? toProxy(u) : u);
+};
 
-// ---- Fetch ----
-const _rFetch = window.fetch.bind(window);
+// ---- Fetch — rewrite URLs AND scrub proxy-host from query params ----
+var _rFetch = window.fetch.bind(window);
 window.fetch = function(input, init) {
-  if (input instanceof Request) {
-    const u = input.url;
-    if (u && !u.startsWith(_MY) && !/^(data:|blob:|javascript:|#)/.test(u)) {
-      input = new Request(toProxy(u), input);
+  try {
+    if (input instanceof Request) {
+      var u = input.url;
+      if (u && !u.startsWith(_MY) && !isSkip(u)) {
+        input = new Request(toProxy(fixQueryParams(u)), init || input);
+      }
+    } else if (typeof input === 'string' && input && !input.startsWith(_MY) && !isSkip(input)) {
+      input = toProxy(fixQueryParams(input));
     }
-  } else if (typeof input === 'string' && input && !input.startsWith(_MY) && !/^(data:|blob:|javascript:|#)/.test(input)) {
-    input = toProxy(input);
-  }
+  } catch(e) {}
   return _rFetch(input, init);
 };
 
-// ---- XMLHttpRequest ----
-const _rXHROpen = XMLHttpRequest.prototype.open;
-XMLHttpRequest.prototype.open = function(method, url, ...rest) {
-  if (url && typeof url === 'string' && !url.startsWith(_MY) && !/^(data:|blob:|javascript:|#)/.test(url)) {
-    url = toProxy(url);
+// ---- XHR ----
+var _rXHROpen = XMLHttpRequest.prototype.open;
+XMLHttpRequest.prototype.open = function(method, url) {
+  var args = Array.prototype.slice.call(arguments);
+  if (url && typeof url === 'string' && !url.startsWith(_MY) && !isSkip(url)) {
+    args[1] = toProxy(fixQueryParams(url));
   }
-  return _rXHROpen.call(this, method, url, ...rest);
+  return _rXHROpen.apply(this, args);
 };
 
 // ---- WebSocket ----
-const _rWS = window.WebSocket;
-window.WebSocket = function(url, protocols) {
-  if (url && typeof url === 'string') {
-    url = url.replace(/^wss?:\/\//, m => _MY.replace('https://','wss://').replace('http://','ws://') + '/proxy/' + m.replace('://', '://'));
-  }
-  return protocols ? new _rWS(url, protocols) : new _rWS(url);
-};
-if (_rWS) window.WebSocket.prototype = _rWS.prototype;
-
-// ---- Rewrite <a> clicks to stay in proxy ----
-document.addEventListener('click', function(e) {
-  const a = e.target.closest('a');
-  if (!a) return;
-  const href = a.getAttribute('href');
-  if (!href || href.startsWith('#') || href.startsWith('javascript:') || href.startsWith('mailto:') || href.startsWith('tel:')) return;
-  const proxied = toProxy(href);
-  if (proxied !== href) {
-    e.preventDefault();
-    e.stopPropagation();
-    if (a.target === '_blank') {
-      window.open(_MY + '/' + proxied, '_blank');
-    } else {
-      history.pushState(null, '', proxied);
-      window.dispatchEvent(new PopStateEvent('popstate', {state: null}));
-      // Also do a real navigation in case SPA doesn't catch it
-      window.location.href = proxied;
+var _rWS = window.WebSocket;
+if (_rWS) {
+  window.WebSocket = function(url, protocols) {
+    if (url && typeof url === 'string') {
+      url = url.replace(/^wss?:\/\//, function(m) {
+        return (_MY.replace('https://','wss://').replace('http://','ws://')) + '/proxy/' + m;
+      });
     }
+    return protocols ? new _rWS(url, protocols) : new _rWS(url);
+  };
+  window.WebSocket.prototype = _rWS.prototype;
+}
+
+// ---- Click intercept: keep ALL navigations inside proxy ----
+document.addEventListener('click', function(e) {
+  var el = e.target;
+  var a = el && el.closest ? el.closest('a') : null;
+  if (!a) return;
+  var href = a.getAttribute('href');
+  if (!href || isSkip(href)) return;
+  var proxied = toProxy(href);
+  if (proxied === href) return; // already proxied or same-page
+  e.preventDefault();
+  e.stopPropagation();
+  if (a.target === '_blank') {
+    window.open(proxied, '_blank');
+  } else {
+    navigate(href, false);
   }
 }, true);
 
-// ---- Forms ----
+// ---- Form submit ----
 document.addEventListener('submit', function(e) {
-  const f = e.target;
+  var f = e.target;
   if (f && f.action) {
-    try { f.action = toProxy(f.action); } catch {}
+    try { f.action = toProxy(f.action); } catch(ex) {}
   }
 }, true);
 
-// ---- createElement — rewrite src/href/action on set ----
-const _rCreate = document.createElement.bind(document);
-const URL_ATTRS = ['src','href','action','data','poster','formaction'];
-const PATCH_TAGS = new Set(['a','link','img','script','iframe','video','audio','source','embed','object','form','input','button','area','track']);
+// ---- createElement intercept ----
+var _rCreate = document.createElement.bind(document);
+var _URL_ATTRS = ['src','href','action','data','poster','formaction'];
+var _PATCH_TAGS = {a:1,link:1,img:1,script:1,iframe:1,video:1,audio:1,source:1,embed:1,object:1,form:1,input:1,button:1,area:1,track:1};
 document.createElement = function(tag, opts) {
-  const el = _rCreate(tag, opts);
-  if (PATCH_TAGS.has(('' + tag).toLowerCase())) {
-    URL_ATTRS.forEach(attr => {
-      const desc = Object.getOwnPropertyDescriptor(el, attr) || Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), attr) || {};
-      const origSet = desc.set;
+  var el = _rCreate(tag, opts);
+  var t = ('' + tag).toLowerCase();
+  if (_PATCH_TAGS[t]) {
+    _URL_ATTRS.forEach(function(attr) {
+      var proto = Object.getPrototypeOf(el);
+      var desc = Object.getOwnPropertyDescriptor(el, attr) || Object.getOwnPropertyDescriptor(proto, attr) || {};
+      var origSet = desc.set;
       Object.defineProperty(el, attr, {
-        set(v) {
-          const pv = toProxy(v);
+        set: function(v) {
+          var pv = toProxy(v);
           if (origSet) origSet.call(this, pv);
           else this.setAttribute(attr, pv);
         },
-        get() { return this.getAttribute(attr) || ''; },
+        get: function() { return this.getAttribute(attr) || ''; },
         configurable: true,
       });
     });
-
-    // Also intercept srcset
-    const srcsetDesc = Object.getOwnPropertyDescriptor(el, 'srcset') || Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'srcset') || {};
-    const origSrcsetSet = srcsetDesc.set;
+    // srcset
+    var proto2 = Object.getPrototypeOf(el);
+    var ssDesc = Object.getOwnPropertyDescriptor(el, 'srcset') || Object.getOwnPropertyDescriptor(proto2, 'srcset') || {};
+    var origSS = ssDesc.set;
     Object.defineProperty(el, 'srcset', {
-      set(v) {
-        const rw = String(v).split(',').map(p => {
-          const [u, ...rest] = p.trim().split(/\s+/);
-          return [toProxy(u), ...rest].join(' ');
+      set: function(v) {
+        var rw = String(v).split(',').map(function(p) {
+          var parts = p.trim().split(/\s+/);
+          parts[0] = toProxy(parts[0]);
+          return parts.join(' ');
         }).join(', ');
-        if (origSrcsetSet) origSrcsetSet.call(this, rw);
+        if (origSS) origSS.call(this, rw);
         else this.setAttribute('srcset', rw);
       },
-      get() { return this.getAttribute('srcset') || ''; },
+      get: function() { return this.getAttribute('srcset') || ''; },
       configurable: true,
     });
   }
   return el;
 };
 
-// ---- MutationObserver: fix dynamically injected nodes ----
+// ---- MutationObserver: fix lazy-loaded / JS-injected content ----
+var _urlReRe = new RegExp('url\\\\(\\\\s*(["\' ]?)([^)"\']+)\\\\1\\\\s*\\\\)', 'gi');
 function rewriteNode(node) {
-  if (node.nodeType !== 1) return;
-  URL_ATTRS.forEach(attr => {
-    const v = node.getAttribute && node.getAttribute(attr);
-    if (v) {
-      const p = toProxy(v);
+  if (!node || node.nodeType !== 1) return;
+  _URL_ATTRS.forEach(function(attr) {
+    var v = node.getAttribute && node.getAttribute(attr);
+    if (v && !isSkip(v)) {
+      var p = toProxy(v);
       if (p !== v) node.setAttribute(attr, p);
     }
   });
-  const srcset = node.getAttribute && node.getAttribute('srcset');
-  if (srcset) {
-    const rw = srcset.split(',').map(p => {
-      const [u, ...rest] = p.trim().split(/\s+/);
-      return [toProxy(u), ...rest].join(' ');
+  // srcset
+  var ss = node.getAttribute && node.getAttribute('srcset');
+  if (ss) {
+    var rwSS = ss.split(',').map(function(p) {
+      var parts = p.trim().split(/\s+/);
+      parts[0] = toProxy(parts[0]);
+      return parts.join(' ');
     }).join(', ');
-    if (rw !== srcset) node.setAttribute('srcset', rw);
+    if (rwSS !== ss) node.setAttribute('srcset', rwSS);
   }
-  // data-src (lazy loading)
-  const dataSrc = node.getAttribute && node.getAttribute('data-src');
-  if (dataSrc) {
-    const p = toProxy(dataSrc);
-    if (p !== dataSrc) node.setAttribute('data-src', p);
-  }
-  // style attribute inline background-image etc.
-  const style = node.getAttribute && node.getAttribute('style');
-  if (style && style.includes('url(')) {
-    const _urlRe = new RegExp('url\\(\\s*(["\']?)([^)"\' ]+)\\1\\s*\\)', 'gi');
-    const rw = style.replace(_urlRe, function(_, q, u) { return 'url(' + q + toProxy(u) + q + ')'; });
-    if (rw !== style) node.setAttribute('style', rw);
+  // data-src (lazy images)
+  ['data-src','data-original','data-lazy','data-bg'].forEach(function(a) {
+    var v = node.getAttribute && node.getAttribute(a);
+    if (v && !isSkip(v)) {
+      var p = toProxy(v);
+      if (p !== v) node.setAttribute(a, p);
+    }
+  });
+  // inline style url()
+  var style = node.getAttribute && node.getAttribute('style');
+  if (style && style.indexOf('url(') !== -1) {
+    var rwStyle = style.replace(new RegExp('url\\(\\s*(["\']?)([^)"\']+)\\1\\s*\\)', 'gi'), function(_, q, u) {
+      return 'url(' + q + toProxy(u) + q + ')';
+    });
+    if (rwStyle !== style) node.setAttribute('style', rwStyle);
   }
 }
 
-new MutationObserver(muts => {
-  muts.forEach(mut => {
-    mut.addedNodes && mut.addedNodes.forEach(n => {
+new MutationObserver(function(muts) {
+  muts.forEach(function(mut) {
+    if (mut.addedNodes) mut.addedNodes.forEach(function(n) {
       rewriteNode(n);
       if (n.querySelectorAll) {
-        n.querySelectorAll('[src],[href],[srcset],[data-src],[style],[action]').forEach(rewriteNode);
+        n.querySelectorAll('[src],[href],[srcset],[data-src],[data-original],[data-lazy],[style],[action]').forEach(rewriteNode);
       }
     });
-    // Also watch attribute changes
-    if (mut.type === 'attributes') {
-      rewriteNode(mut.target);
-    }
+    if (mut.type === 'attributes') rewriteNode(mut.target);
   });
-}).observe(document.documentElement, {childList: true, subtree: true, attributes: true, attributeFilter: ['src','href','srcset','data-src','style','action','formaction','poster']});
+}).observe(document.documentElement, {
+  childList: true, subtree: true, attributes: true,
+  attributeFilter: ['src','href','srcset','data-src','data-original','data-lazy','data-bg','style','action','formaction','poster']
+});
 
-// ---- open() ----
-const _rOpen = window.open.bind(window);
+// ---- window.open ----
+var _rOpen = window.open.bind(window);
 window.open = function(url, target, features) {
-  return _rOpen(toProxy(url), target, features);
+  return _rOpen(url ? toProxy(url) : url, target, features);
 };
 
-// ---- Spoof navigator properties sites sniff ----
+// ---- Spoof navigator.webdriver ----
 try {
-  Object.defineProperty(navigator, 'webdriver', { get: () => undefined, configurable: true });
+  Object.defineProperty(navigator, 'webdriver', { get: function(){ return undefined; }, configurable: true });
 } catch(e) {}
 
 })();</script>`;
@@ -543,7 +617,36 @@ async function decompress(proxyRes) {
   });
 }
 
+// Strip any accidentally-embedded proxy host from query parameter values.
+// e.g. returnUrl=https%3A%2F%2Fproxy.host%2Fproxy%2Fhttps%3A%2F%2Fxbox.com%2Fpath
+//   -> returnUrl=https%3A%2F%2Fxbox.com%2Fpath
+function scrubProxyFromParams(url, proxyOrigin) {
+  try {
+    const u = new URL(url);
+    let changed = false;
+    const pfxFull = proxyOrigin + "/proxy/";
+    u.searchParams.forEach((val, key) => {
+      let decoded;
+      try { decoded = decodeURIComponent(val); } catch { decoded = val; }
+      if (decoded.startsWith(pfxFull)) {
+        u.searchParams.set(key, decoded.slice(pfxFull.length));
+        changed = true;
+      } else if (decoded.startsWith("/proxy/")) {
+        u.searchParams.set(key, decoded.slice("/proxy/".length));
+        changed = true;
+      }
+    });
+    return changed ? u.href : url;
+  } catch { return url; }
+}
+
 async function proxyRequest(req, res, targetHref) {
+  // Determine the proxy's own origin from the incoming Host header
+  const proxyOrigin = "https://" + (req.headers.host || "localhost");
+
+  // Clean proxy host out of query params before forwarding to the real site
+  targetHref = scrubProxyFromParams(targetHref, proxyOrigin);
+
   let targetUrl;
   try { targetUrl = new URL(targetHref); }
   catch { return res.status(400).send("Bad proxy target URL"); }
