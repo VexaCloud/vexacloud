@@ -25,8 +25,7 @@ const SESSION_TIMEOUT_MS = 10 * 60 * 1000;
 
 setInterval(() => {
   const now = Date.now();
-  for (const [t, s] of sessions)
-    if (now - s.lastActive > SESSION_TIMEOUT_MS) sessions.delete(t);
+  for (const [t, s] of sessions) if (now - s.lastActive > SESSION_TIMEOUT_MS) sessions.delete(t);
 }, SESSION_TIMEOUT_MS);
 
 function getSession(req, res) {
@@ -82,60 +81,55 @@ async function checkBan(uid) {
   catch { return null; }
 }
 
-// =====================================================================
-// IMPROVED PROXY LEAKAGE CLEANER
-// =====================================================================
+// ====================== STRONG CLEANER ======================
 function cleanProxyLeakage(urlStr, proxyOrigin) {
   if (!urlStr || typeof urlStr !== "string") return urlStr;
   try {
     const u = new URL(urlStr);
     let changed = false;
 
+    const redirectParams = ["returnUrl", "ru", "redirect_uri", "redirectUrl", "return_url", "callback", "next", "redir"];
+
     u.searchParams.forEach((val, key) => {
-      const candidates = [val];
-      try { candidates.push(decodeURIComponent(val)); } catch {}
-      
-      for (const candidate of candidates) {
-        const patterns = [
-          proxyOrigin + "/proxy/",
-          "/proxy/https://",
-          "/proxy/http://",
-          "/proxy/"
-        ];
+      let value = val;
+      try { value = decodeURIComponent(val); } catch {}
 
-        for (const pat of patterns) {
-          const idx = candidate.indexOf(pat);
-          if (idx === -1) continue;
-
-          let after = candidate.slice(idx + pat.length);
+      if (redirectParams.some(p => key.toLowerCase().includes(p))) {
+        // Deep cleaning for redirect URLs
+        while (value.includes("/proxy/")) {
+          const idx = value.lastIndexOf("/proxy/");
+          const after = value.slice(idx + 7);
           try {
-            let innerUrl;
-            if (after.startsWith("http://") || after.startsWith("https://")) {
-              innerUrl = new URL(after);
-            } else {
-              innerUrl = new URL("https://" + after);
-            }
-            u.searchParams.set(key, innerUrl.href);
+            const cleanUrl = new URL(after.startsWith("http") ? after : "https://" + after);
+            value = cleanUrl.href;
             changed = true;
-            break;
+          } catch { break; }
+        }
+        u.searchParams.set(key, value);
+      } else if (value.includes("/proxy/")) {
+        // General cleaning
+        const idx = value.lastIndexOf("/proxy/");
+        if (idx !== -1) {
+          const after = value.slice(idx + 7);
+          try {
+            const cleanUrl = new URL(after.startsWith("http") ? after : "https://" + after);
+            u.searchParams.set(key, cleanUrl.href);
+            changed = true;
           } catch {}
         }
-        if (changed) break;
       }
     });
 
-    // Clean wrapped pathname
+    // Clean pathname if wrapped
     if (u.pathname.includes("/proxy/")) {
       const parts = u.pathname.split("/proxy/");
       if (parts.length > 1) {
         try {
-          let last = parts[parts.length - 1];
-          if (last.startsWith("https://") || last.startsWith("http://")) {
-            const cleanUrl = new URL(last);
-            u.pathname = cleanUrl.pathname;
-            u.search = cleanUrl.search;
-            u.hash = cleanUrl.hash;
-          }
+          const last = parts[parts.length - 1];
+          const clean = new URL(last.startsWith("http") ? last : "https://" + last);
+          u.pathname = clean.pathname;
+          u.search = clean.search;
+          u.hash = clean.hash;
         } catch {}
       }
     }
@@ -146,9 +140,7 @@ function cleanProxyLeakage(urlStr, proxyOrigin) {
   }
 }
 
-// =====================================================================
-// SERVICE WORKER
-// =====================================================================
+// ====================== SERVICE WORKER ======================
 const SERVICE_WORKER_JS = `
 'use strict';
 var PFX = '/proxy/';
@@ -164,18 +156,18 @@ self.addEventListener('fetch', function(event){
   var isGet = req.method === 'GET' || req.method === 'HEAD';
   if (!url.startsWith(MY)) {
     event.respondWith(fetch(MY + PFX + url, {
-      method: req.method, headers: req.headers,
+      method: req.method, 
+      headers: req.headers,
       body: isGet ? undefined : req.body,
-      redirect: 'follow', credentials: 'include'
+      redirect: 'follow', 
+      credentials: 'include'
     }).catch(function(){ return new Response('proxy sw error', {status:502}); }));
     return;
   }
 });
 `;
 
-// =====================================================================
-// CLIENT SHIM
-// =====================================================================
+// ====================== CLIENT SHIM ======================
 function buildShim(targetOrigin, targetHref) {
   const TO = JSON.stringify(targetOrigin);
   const TH = JSON.stringify(targetHref);
@@ -327,9 +319,7 @@ new MutationObserver(function(muts){
 })();</script>`;
 }
 
-// =====================================================================
-// SERVER HELPERS
-// =====================================================================
+// ====================== SERVER HELPERS ======================
 function resolveAndProxy(rawUrl, base) {
   const s = (rawUrl || "").trim();
   if (!s) return rawUrl;
@@ -458,20 +448,21 @@ async function decompress(pres) {
 
 async function proxyRequest(req, res, targetHref) {
   const proxyOrigin = `https://${req.headers.host || "localhost"}`;
+  
   targetHref = cleanProxyLeakage(targetHref, proxyOrigin);
 
-  // Extra cleaning on request query parameters
+  // Extra aggressive cleaning on incoming request
   try {
     const fullReqUrl = new URL(req.url, proxyOrigin);
-    let reqChanged = false;
+    let changed = false;
     fullReqUrl.searchParams.forEach((v, k) => {
       const cleaned = cleanProxyLeakage(v, proxyOrigin);
       if (cleaned !== v) {
         fullReqUrl.searchParams.set(k, cleaned);
-        reqChanged = true;
+        changed = true;
       }
     });
-    if (reqChanged) {
+    if (changed) {
       targetHref = targetHref.split('?')[0] + fullReqUrl.search + fullReqUrl.hash;
     }
   } catch (e) {}
@@ -557,9 +548,7 @@ async function proxyRequest(req, res, targetHref) {
   });
 }
 
-// =====================================================================
-// AUTH
-// =====================================================================
+// ====================== AUTH ======================
 async function handleSignup(req, res) {
   const { username, password } = req.body || {};
   if (!username || !password) return res.status(400).json({ error: "Username and password required." });
@@ -697,9 +686,7 @@ function loginPage() {
 <\/script></body></html>`;
 }
 
-// =====================================================================
-// ROUTES
-// =====================================================================
+// ====================== ROUTES ======================
 app.get("/proxy-sw.js", (_req, res) => {
   res.set("Content-Type", "application/javascript; charset=UTF-8");
   res.set("Service-Worker-Allowed", "/");
@@ -718,7 +705,6 @@ app.get("/banned/:uid.html", async (req, res) => {
 
 app.use("/__api", (_req, res) => res.json({ ok: true }));
 
-// Main proxy route
 app.use("/proxy/*", async (req, res) => {
   const session = getSession(req, res);
   if (!session) return res.status(401).send(loginPage());
@@ -727,13 +713,9 @@ app.use("/proxy/*", async (req, res) => {
   if (!raw.startsWith("http://") && !raw.startsWith("https://"))
     raw = "https://" + raw.replace(/^\/+/, "");
 
-  let targetUrl;
-  try { targetUrl = new URL(raw); } catch { return res.status(400).send("Invalid URL"); }
-
   await proxyRequest(req, res, raw);
 });
 
-// Static file serving
 app.use(async (req, res) => {
   const userId = assignUserID(req, res);
   const ban = await checkBan(userId);
@@ -769,7 +751,7 @@ app.use(async (req, res) => {
       try { content = await fs.readFile(ui, "utf-8"); }
       catch { content = await fs.readFile(path.join(STATIC_ROOT, "index.html"), "utf-8"); }
       res.set("Content-Type", "text/html; charset=UTF-8");
-      return res.send(content);
+      res.send(content);
     } catch { return res.status(404).send("Not found"); }
   }
 });
