@@ -348,7 +348,8 @@ function rewriteNode(node) {
   // style attribute inline background-image etc.
   const style = node.getAttribute && node.getAttribute('style');
   if (style && style.includes('url(')) {
-    const rw = style.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (_, q, u) => 'url(' + q + toProxy(u) + q + ')');
+    const _urlRe = new RegExp('url\\(\\s*(["\']?)([^)"\' ]+)\\1\\s*\\)', 'gi');
+    const rw = style.replace(_urlRe, function(_, q, u) { return 'url(' + q + toProxy(u) + q + ')'; });
     if (rw !== style) node.setAttribute('style', rw);
   }
 }
