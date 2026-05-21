@@ -81,51 +81,48 @@ async function checkBan(uid) {
   catch { return null; }
 }
 
-// ====================== STRONG CLEANER ======================
+// ====================== AGGRESSIVE CLEANER ======================
 function cleanProxyLeakage(urlStr, proxyOrigin) {
   if (!urlStr || typeof urlStr !== "string") return urlStr;
   try {
     const u = new URL(urlStr);
     let changed = false;
 
-    const redirectParams = ["returnUrl", "ru", "redirect_uri", "redirectUrl", "return_url", "callback", "next", "redir"];
+    const critical = ["returnUrl","ru","redirect_uri","redirectUrl","return_url","callback","next","redir"];
 
     u.searchParams.forEach((val, key) => {
       let value = val;
       try { value = decodeURIComponent(val); } catch {}
 
-      if (redirectParams.some(p => key.toLowerCase().includes(p))) {
-        // Deep cleaning for redirect URLs
+      if (critical.some(c => key.toLowerCase().includes(c))) {
         while (value.includes("/proxy/")) {
           const idx = value.lastIndexOf("/proxy/");
           const after = value.slice(idx + 7);
           try {
-            const cleanUrl = new URL(after.startsWith("http") ? after : "https://" + after);
-            value = cleanUrl.href;
+            const clean = new URL(after.startsWith("http") ? after : "https://" + after);
+            value = clean.href;
             changed = true;
           } catch { break; }
         }
         u.searchParams.set(key, value);
       } else if (value.includes("/proxy/")) {
-        // General cleaning
         const idx = value.lastIndexOf("/proxy/");
         if (idx !== -1) {
           const after = value.slice(idx + 7);
           try {
-            const cleanUrl = new URL(after.startsWith("http") ? after : "https://" + after);
-            u.searchParams.set(key, cleanUrl.href);
+            const clean = new URL(after.startsWith("http") ? after : "https://" + after);
+            u.searchParams.set(key, clean.href);
             changed = true;
           } catch {}
         }
       }
     });
 
-    // Clean pathname if wrapped
     if (u.pathname.includes("/proxy/")) {
       const parts = u.pathname.split("/proxy/");
       if (parts.length > 1) {
         try {
-          const last = parts[parts.length - 1];
+          const last = parts[parts.length-1];
           const clean = new URL(last.startsWith("http") ? last : "https://" + last);
           u.pathname = clean.pathname;
           u.search = clean.search;
@@ -133,11 +130,8 @@ function cleanProxyLeakage(urlStr, proxyOrigin) {
         } catch {}
       }
     }
-
     return changed ? u.toString() : urlStr;
-  } catch {
-    return urlStr;
-  }
+  } catch { return urlStr; }
 }
 
 // ====================== SERVICE WORKER ======================
@@ -145,24 +139,19 @@ const SERVICE_WORKER_JS = `
 'use strict';
 var PFX = '/proxy/';
 var MY = self.location.origin;
-self.addEventListener('install', function(){ self.skipWaiting(); });
-self.addEventListener('activate', function(e){ e.waitUntil(self.clients.claim()); });
-self.addEventListener('fetch', function(event){
-  var req = event.request;
-  var url = req.url;
-  if (url.includes('/__auth') || url.includes('/proxy-sw.js') || url.includes('/banned/')) return;
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', event => {
+  const url = event.request.url;
+  if (url.includes('/__auth') || url.includes('/banned/')) return;
   if (url.startsWith(MY + PFX)) return;
-
-  var isGet = req.method === 'GET' || req.method === 'HEAD';
   if (!url.startsWith(MY)) {
     event.respondWith(fetch(MY + PFX + url, {
-      method: req.method, 
-      headers: req.headers,
-      body: isGet ? undefined : req.body,
-      redirect: 'follow', 
-      credentials: 'include'
-    }).catch(function(){ return new Response('proxy sw error', {status:502}); }));
-    return;
+      method: event.request.method,
+      headers: event.request.headers,
+      body: ['GET','HEAD'].includes(event.request.method) ? undefined : event.request.body,
+      redirect: 'follow', credentials: 'include'
+    }).catch(() => new Response('SW Error', {status:502})));
   }
 });
 `;
@@ -171,7 +160,6 @@ self.addEventListener('fetch', function(event){
 function buildShim(targetOrigin, targetHref) {
   const TO = JSON.stringify(targetOrigin);
   const TH = JSON.stringify(targetHref);
-
   return `<script id="__vcp__">(function(){
 "use strict";
 var PFX="/proxy/";
@@ -179,153 +167,40 @@ var TO=${TO};
 var TH=${TH};
 var RL=window.location;
 var MYORIGIN=RL.origin;
-
-if("serviceWorker"in navigator) navigator.serviceWorker.register("/proxy-sw.js",{scope:"/"}).catch(function(){});
-
-function skip(s){
-  if(!s||s==="")return true;
-  var p=s.startsWith.bind(s);
-  return p(PFX)||p("data:")||p("blob:")||p("javascript:")||p("mailto:")||p("tel:")||p("#");
-}
-
+if("serviceWorker"in navigator) navigator.serviceWorker.register("/proxy-sw.js",{scope:"/"}).catch(()=>{});
+function skip(s){if(!s||s==="")return true;var p=s.startsWith.bind(s);return p(PFX)||p("data:")||p("blob:")||p("javascript:")||p("mailto:")||p("tel:")||p("#");}
 function toProxy(u){
-  if(!u)return u;
-  var s=""+u;
-  if(skip(s))return s;
+  if(!u)return u; var s=""+u; if(skip(s))return s;
   if(s.startsWith(MYORIGIN+PFX))return s.slice(MYORIGIN.length);
-  if(s.startsWith(MYORIGIN+"/")) s=s.slice(MYORIGIN.length);
+  if(s.startsWith(MYORIGIN+"/"))s=s.slice(MYORIGIN.length);
   try{
-    var abs;
-    if(s.startsWith("http://")||s.startsWith("https://"))abs=s;
-    else if(s.startsWith("//"))abs="https:"+s;
-    else abs=new URL(s,TH).href;
+    var abs=(s.startsWith("http"))?s:(s.startsWith("//")?"https:"+s:new URL(s,TH).href);
     var parsed=new URL(abs);
     if(parsed.protocol!=="http:"&&parsed.protocol!=="https:")return s;
     return PFX+abs;
   }catch(e){return s;}
 }
-
-function navTo(u,replace){
-  var p=toProxy(u);
-  var abs=p.startsWith("http")?p:MYORIGIN+p;
-  try{if(replace)RL.replace(abs);else RL.assign(abs);}catch(e){}
-}
-
-var _parsed;
-try{_parsed=new URL(TH);}catch(e){_parsed={href:TH,origin:TO,protocol:"https:",host:"",hostname:"",port:"",pathname:"/",search:"",hash:""};}
-
-var _loc={
-  get href(){return TH;},
-  get origin(){return TO;},
-  get protocol(){return _parsed.protocol;},
-  get host(){return _parsed.host;},
-  get hostname(){return _parsed.hostname;},
-  get port(){return _parsed.port;},
-  get pathname(){return _parsed.pathname;},
-  get search(){return _parsed.search;},
-  get hash(){return _parsed.hash;},
-  assign:function(u){navTo(u,false);},
-  replace:function(u){navTo(u,true);},
-  reload:function(){RL.reload();},
-  toString:function(){return TH;}
-};
-
-try{Object.defineProperty(window,"location",{get:function(){return _loc;},set:function(v){navTo(""+v,false);},configurable:true});}catch(e){}
-try{Object.defineProperty(document,"location",{get:function(){return _loc;},configurable:true});}catch(e){}
-try{Object.defineProperty(document,"URL",{get:function(){return TH;},configurable:true});}catch(e){}
-try{Object.defineProperty(document,"domain",{get:function(){return _parsed.hostname||"";},configurable:true});}catch(e){}
-try{Object.defineProperty(document,"referrer",{get:function(){return TO;},configurable:true});}catch(e){}
-
-var _oPush=history.pushState.bind(history);
-var _oRepl=history.replaceState.bind(history);
-history.pushState=function(st,ti,url){
-  if(url&&(url.startsWith("http://")||url.startsWith("https://"))&&!url.startsWith(TO)){
-    RL.assign(MYORIGIN+toProxy(url));return;
-  }
-  return _oPush(st,ti,url);
-};
-history.replaceState=function(st,ti,url){
-  if(url&&(url.startsWith("http://")||url.startsWith("https://"))&&!url.startsWith(TO)){
-    RL.replace(MYORIGIN+toProxy(url));return;
-  }
-  return _oRepl(st,ti,url);
-};
-
-var _oFetch=window.fetch;
-window.fetch=function(input,init){
-  try{
-    if(input instanceof Request){
-      var u=input.url;
-      if(u&&!skip(u)&&!u.startsWith(MYORIGIN)) input=new Request(MYORIGIN+toProxy(u),init||{});
-    }else if(typeof input==="string"&&input&&!skip(input)&&!input.startsWith(MYORIGIN)){
-      input=MYORIGIN+toProxy(input);
-    }
-  }catch(e){}
-  return _oFetch.call(window,input,init);
-};
-
-var _oXHR=XMLHttpRequest.prototype.open;
-XMLHttpRequest.prototype.open=function(){
-  var a=Array.prototype.slice.call(arguments);
-  if(a[1]&&typeof a[1]==="string"&&!skip(a[1])&&!a[1].startsWith(MYORIGIN))
-    a[1]=MYORIGIN+toProxy(a[1]);
-  return _oXHR.apply(this,a);
-};
-
-document.addEventListener("click",function(e){
-  var a=e.target&&e.target.closest?e.target.closest("a"):null;
-  if(!a||!a.href)return;
-  if(a.href.startsWith("#")||a.href.startsWith("javascript:"))return;
-  try{
-    var abs=new URL(a.href,TH).href;
-    var proxied=MYORIGIN+toProxy(abs);
-    e.preventDefault();e.stopImmediatePropagation();
-    if(a.target==="_blank") window.open(proxied,"_blank");
-    else RL.assign(proxied);
-  }catch(ex){}
-},true);
-
-document.addEventListener("submit",function(e){
-  var f=e.target;
-  if(!f||!f.action)return;
-  try{
-    var abs=new URL(f.action,TH).href;
-    f.action=MYORIGIN+toProxy(abs);
-  }catch(ex){}
-},true);
-
-var _oOpen=window.open.bind(window);
-window.open=function(url,target,feat){
-  if(url&&!skip(""+url)) url=MYORIGIN+toProxy(""+url);
-  return _oOpen(url,target,feat);
-};
-
-var _ATTRS=["src","href","action","data","poster","formaction","data-src","data-original","data-lazy","data-bg"];
-function _rw(el){
-  if(!el||el.nodeType!==1)return;
-  _ATTRS.forEach(function(a){
-    var v=el.getAttribute(a);
-    if(v&&!skip(v)){var p=toProxy(v);if(p!==v)el.setAttribute(a,p);}
-  });
-}
-new MutationObserver(function(muts){
-  muts.forEach(function(m){
-    if(m.addedNodes) m.addedNodes.forEach(function(n){
-      _rw(n);
-      if(n.querySelectorAll) n.querySelectorAll("*").forEach(_rw);
-    });
-  });
-}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:_ATTRS});
+function navTo(u,replace){var p=toProxy(u);var abs=p.startsWith("http")?p:MYORIGIN+p;try{replace?RL.replace(abs):RL.assign(abs);}catch(e){}}
+var _parsed;try{_parsed=new URL(TH);}catch(e){_parsed={href:TH,origin:TO,protocol:"https:",host:"",hostname:"",port:"",pathname:"/",search:"",hash:""};}
+var _loc={get href(){return TH;},get origin(){return TO;},get protocol(){return _parsed.protocol;},get host(){return _parsed.host;},get hostname(){return _parsed.hostname;},get port(){return _parsed.port;},get pathname(){return _parsed.pathname;},get search(){return _parsed.search;},get hash(){return _parsed.hash;},assign(u){navTo(u,false);},replace(u){navTo(u,true);},reload(){RL.reload();},toString(){return TH;}};
+try{Object.defineProperty(window,"location",{get:()=>_loc,set:v=>navTo(""+v,false),configurable:true});}catch(e){}
+try{Object.defineProperty(document,"URL",{get:()=>TH,configurable:true});}catch(e){}
+try{Object.defineProperty(document,"referrer",{get:()=>TO,configurable:true});}catch(e){}
+var _oPush=history.pushState.bind(history);var _oRepl=history.replaceState.bind(history);
+history.pushState=function(st,ti,url){if(url&&(url.startsWith("http"))&&!url.startsWith(TO)){RL.assign(MYORIGIN+toProxy(url));return;}return _oPush(st,ti,url);};
+history.replaceState=function(st,ti,url){if(url&&(url.startsWith("http"))&&!url.startsWith(TO)){RL.replace(MYORIGIN+toProxy(url));return;}return _oRepl(st,ti,url);};
+var _oFetch=window.fetch;window.fetch=function(i,init){try{if(typeof i==="string"&&!skip(i)&&!i.startsWith(MYORIGIN))i=MYORIGIN+toProxy(i);}catch(e){}return _oFetch.call(this,i,init);};
+var _oXHR=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(){var a=Array.prototype.slice.call(arguments);if(a[1]&&typeof a[1]==="string"&&!skip(a[1])&&!a[1].startsWith(MYORIGIN))a[1]=MYORIGIN+toProxy(a[1]);return _oXHR.apply(this,a);};
+document.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(a&&a.href&&!a.href.startsWith("#")&&!a.href.startsWith("javascript:")){try{e.preventDefault();e.stopImmediatePropagation();RL.assign(MYORIGIN+toProxy(new URL(a.href,TH).href));}catch(ex){}}},true);
+document.addEventListener("submit",function(e){var f=e.target;if(f&&f.action){try{f.action=MYORIGIN+toProxy(new URL(f.action,TH).href);}catch(ex){}}},true);
+new MutationObserver(m=>m.forEach(mut=>{if(mut.addedNodes)mut.addedNodes.forEach(n=>{if(n.nodeType===1){["src","href","action","data"].forEach(a=>{var v=n.getAttribute(a);if(v&&!skip(v))n.setAttribute(a,toProxy(v));});}})})).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:["src","href","action","data"]});
 })();</script>`;
 }
 
-// ====================== SERVER HELPERS ======================
+// ====================== HTML REWRITING ======================
 function resolveAndProxy(rawUrl, base) {
   const s = (rawUrl || "").trim();
-  if (!s) return rawUrl;
-  if (s.startsWith("data:") || s.startsWith("blob:") || s.startsWith("javascript:") ||
-      s.startsWith("mailto:") || s.startsWith("tel:") || s.startsWith("#")) return rawUrl;
-  if (s.startsWith("/proxy/")) return rawUrl;
+  if (!s || s.startsWith("/proxy/") || s.startsWith("data:") || s.startsWith("blob:") || s.startsWith("javascript:")) return rawUrl;
   try {
     const resolved = new URL(s, base);
     if (resolved.protocol !== "http:" && resolved.protocol !== "https:") return rawUrl;
@@ -334,8 +209,7 @@ function resolveAndProxy(rawUrl, base) {
 }
 
 function rewriteCSS(css, base) {
-  return css.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (_, q, u) =>
-    `url(${q}${resolveAndProxy(u, base)}${q})`);
+  return css.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (_, q, u) => `url(${q}${resolveAndProxy(u, base)}${q})`);
 }
 
 function rewriteHTML(html, targetHref, proxyOrigin) {
@@ -343,24 +217,14 @@ function rewriteHTML(html, targetHref, proxyOrigin) {
   html = html.replace(/<meta\b[^>]*?http-equiv\s*=\s*['"]?(?:content-security-policy|x-frame-options|x-content-type-options|referrer-policy|cross-origin[^'"]*?)['"]?[^>]*?\/?>/gi, "");
   html = html.replace(/<base\b[^>]*?\/?>/gi, "");
 
-  html = html.replace(
-    /(<(?:a|link|script|img|iframe|audio|video|source|track|embed|object|form|button|input|area|image|use)\b[^>]*?\s)((?:src|href|action|data|poster|formaction|data-src|data-original|data-url|data-bg|data-lazy|xlink:href)\s*=\s*)(['"]?)([^'"\s>][^'"\s>]*)\3/gi,
-    (m, pre, attrEq, q, url) => `${pre}${attrEq}${q}${resolveAndProxy(url, base)}${q}`
-  );
+  html = html.replace(/((?:src|href|action|data|poster|formaction|data-src|data-original|data-lazy)\s*=\s*)(['"])([^'"\s>][^'"\s>]*)\2/gi, (_, eq, q, url) => `${eq}${q}${resolveAndProxy(url, base)}${q}`);
 
   html = html.replace(/(\ssrcset\s*=\s*)(['"])([^'"]+)\2/gi, (_, eq, q, srcset) => {
-    const rw = srcset.split(",").map(p => {
-      const [u, ...rest] = p.trim().split(/\s+/);
-      return [resolveAndProxy(u, base), ...rest].join(" ");
-    }).join(", ");
+    const rw = srcset.split(",").map(p => [resolveAndProxy(p.trim().split(/\s+/)[0], base), ...p.trim().split(/\s+/).slice(1)].join(" ")).join(", ");
     return `${eq}${q}${rw}${q}`;
   });
 
-  html = html.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi,
-    (_, o, css, c) => `${o}${rewriteCSS(css, base.href)}${c}`);
-
-  html = html.replace(/(\sstyle\s*=\s*)(['"])([^'"]*url\([^'"]*)\2/gi,
-    (_, eq, q, sv) => `${eq}${q}${rewriteCSS(sv, base.href)}${q}`);
+  html = html.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (_, o, css, c) => `${o}${rewriteCSS(css, base.href)}${c}`);
 
   const shim = buildShim(base.origin, targetHref);
   const baseTag = `<base href="/proxy/${base.origin}/">`;
@@ -371,13 +235,8 @@ function rewriteHTML(html, targetHref, proxyOrigin) {
   return injection + "\n" + html;
 }
 
-const HOP_BY_HOP = new Set(["connection","keep-alive","proxy-authenticate","proxy-authorization",
-  "te","trailers","transfer-encoding","upgrade","content-encoding","content-length"]);
-
-const STRIP_RES = new Set(["content-security-policy","content-security-policy-report-only",
-  "x-frame-options","strict-transport-security","x-content-type-options","permissions-policy",
-  "cross-origin-opener-policy","cross-origin-embedder-policy","cross-origin-resource-policy",
-  "expect-ct","referrer-policy"]);
+const HOP_BY_HOP = new Set(["connection","keep-alive","proxy-authenticate","proxy-authorization","te","trailers","transfer-encoding","upgrade","content-encoding","content-length"]);
+const STRIP_RES = new Set(["content-security-policy","content-security-policy-report-only","x-frame-options","strict-transport-security","x-content-type-options","permissions-policy","cross-origin-opener-policy","cross-origin-embedder-policy","cross-origin-resource-policy","expect-ct","referrer-policy"]);
 
 function buildReqHeaders(incoming, targetHost, targetOrigin) {
   const out = {};
@@ -386,10 +245,7 @@ function buildReqHeaders(incoming, targetHost, targetOrigin) {
     if (HOP_BY_HOP.has(l) || ["host","x-forwarded-for","x-forwarded-host","via","forwarded"].includes(l)) continue;
     if (l === "origin") { out.origin = targetOrigin; continue; }
     if (l === "referer") {
-      try {
-        const i = String(v).indexOf("/proxy/");
-        if (i !== -1) out.referer = String(v).slice(i + 7);
-      } catch {}
+      try { const i = String(v).indexOf("/proxy/"); if (i !== -1) out.referer = String(v).slice(i + 7); } catch {}
       continue;
     }
     out[k] = v;
@@ -407,9 +263,8 @@ function buildResHeaders(incoming, targetOrigin, proxyOrigin) {
     if (HOP_BY_HOP.has(l) || STRIP_RES.has(l)) continue;
     if (l === "set-cookie") {
       const arr = Array.isArray(v) ? v : [v];
-      out["set-cookie"] = arr.map(c =>
-        c.replace(/;\s*domain=[^;]+/gi, "")
-         .replace(/;\s*samesite=[^;]+/gi, "; SameSite=Lax")
+      out["set-cookie"] = arr.map(c => 
+        c.replace(/;\s*domain=[^;]+/gi, "").replace(/;\s*samesite=[^;]+/gi, "; SameSite=Lax")
          .replace(/;\s*path=([^;]*)/gi, (_, p) => `; Path=/proxy/${targetOrigin}${p === "/" ? "" : p}`)
       );
       continue;
@@ -438,7 +293,6 @@ async function decompress(pres) {
     if (enc === "gzip") stream = pres.pipe(zlib.createGunzip());
     else if (enc === "deflate") stream = pres.pipe(zlib.createInflate());
     else if (enc === "br") stream = pres.pipe(zlib.createBrotliDecompress());
-
     const chunks = [];
     stream.on("data", c => chunks.push(c));
     stream.on("end", () => resolve(Buffer.concat(chunks)));
@@ -448,32 +302,25 @@ async function decompress(pres) {
 
 async function proxyRequest(req, res, targetHref) {
   const proxyOrigin = `https://${req.headers.host || "localhost"}`;
-  
   targetHref = cleanProxyLeakage(targetHref, proxyOrigin);
 
-  // Extra aggressive cleaning on incoming request
   try {
-    const fullReqUrl = new URL(req.url, proxyOrigin);
+    const reqUrl = new URL(req.url, proxyOrigin);
     let changed = false;
-    fullReqUrl.searchParams.forEach((v, k) => {
+    reqUrl.searchParams.forEach((v, k) => {
       const cleaned = cleanProxyLeakage(v, proxyOrigin);
       if (cleaned !== v) {
-        fullReqUrl.searchParams.set(k, cleaned);
+        reqUrl.searchParams.set(k, cleaned);
         changed = true;
       }
     });
-    if (changed) {
-      targetHref = targetHref.split('?')[0] + fullReqUrl.search + fullReqUrl.hash;
-    }
-  } catch (e) {}
+    if (changed) targetHref = targetHref.split('?')[0] + reqUrl.search;
+  } catch {}
 
   let targetUrl;
-  try { targetUrl = new URL(targetHref); }
-  catch { return res.status(400).send("Bad target URL"); }
+  try { targetUrl = new URL(targetHref); } catch { return res.status(400).send("Bad target URL"); }
 
-  if (targetUrl.protocol !== "http:" && targetUrl.protocol !== "https:") {
-    return res.status(400).send("Forbidden protocol");
-  }
+  if (targetUrl.protocol !== "http:" && targetUrl.protocol !== "https:") return res.status(400).send("Forbidden protocol");
 
   const proto = targetUrl.protocol === "https:" ? https : http;
   const reqHeaders = buildReqHeaders(req.headers, targetUrl.host, targetUrl.origin);
@@ -482,18 +329,10 @@ async function proxyRequest(req, res, targetHref) {
   req.on("data", c => bodyChunks.push(c));
   await new Promise(r => req.on("end", r));
   const body = bodyChunks.length ? Buffer.concat(bodyChunks) : null;
-  if (body) {
-    reqHeaders["content-length"] = String(body.length);
-    if (!reqHeaders["content-type"]) reqHeaders["content-type"] = "application/octet-stream";
-  }
+  if (body) reqHeaders["content-length"] = String(body.length);
 
   if (req.method === "OPTIONS") {
-    res.writeHead(204, {
-      "access-control-allow-origin":"*",
-      "access-control-allow-methods":"GET,POST,PUT,PATCH,DELETE,OPTIONS,HEAD",
-      "access-control-allow-headers":"*",
-      "access-control-max-age":"86400"
-    });
+    res.writeHead(204, {"access-control-allow-origin":"*","access-control-allow-methods":"*","access-control-allow-headers":"*"});
     return res.end();
   }
 
@@ -525,11 +364,10 @@ async function proxyRequest(req, res, targetHref) {
       const isText = isHTML || isCSS || ct.includes("javascript") || ct.includes("json") || ct.includes("xml") || ct.includes("svg");
 
       if (isText) {
-        let buf = await decompress(pres);
+        const buf = await decompress(pres);
         let text = buf.toString("utf-8");
         if (isHTML) text = rewriteHTML(text, targetUrl.href, proxyOrigin);
         else if (isCSS) text = rewriteCSS(text, targetUrl.href);
-
         const out = Buffer.from(text, "utf-8");
         resHeaders["content-length"] = String(out.length);
         res.writeHead(status, resHeaders);
@@ -687,7 +525,8 @@ function loginPage() {
 }
 
 // ====================== ROUTES ======================
-app.get("/proxy-sw.js", (_req, res) => {
+app.get("/proxy-sw.js", (req, res) => {
+  if (!getSession(req, res)) return res.status(401).send(loginPage());
   res.set("Content-Type", "application/javascript; charset=UTF-8");
   res.set("Service-Worker-Allowed", "/");
   res.set("Cache-Control", "no-store");
@@ -702,8 +541,6 @@ app.get("/banned/:uid.html", async (req, res) => {
   if (!c) return res.status(404).send("Not found");
   res.send(c);
 });
-
-app.use("/__api", (_req, res) => res.json({ ok: true }));
 
 app.use("/proxy/*", async (req, res) => {
   const session = getSession(req, res);
