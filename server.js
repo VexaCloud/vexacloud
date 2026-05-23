@@ -12,10 +12,6 @@ import fetch from "node-fetch";
 
 dotenv.config();
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const STATIC_ROOT = path.resolve(__dirname);
-
 const app = express();
 app.use(express.json());
 app.use(cookieParser());
@@ -24,6 +20,10 @@ const PORT = process.env.PORT || 3000;
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY;
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const STATIC_ROOT = path.resolve(__dirname);
 
 const sessions = new Map();
 const SESSION_TIMEOUT_MS = 10 * 60 * 1000;
@@ -150,14 +150,11 @@ async function checkBan(uid) {
     return null;
   }
 }
-
-// ---------- Proxy leakage cleaning ----------
 function cleanProxyLeakage(urlStr, proxyOrigin) {
   if (!urlStr || typeof urlStr !== "string") return urlStr;
   try {
     const u = new URL(urlStr);
     let changed = false;
-
     const critical = [
       "returnUrl",
       "ru",
@@ -168,13 +165,11 @@ function cleanProxyLeakage(urlStr, proxyOrigin) {
       "next",
       "redir"
     ];
-
     u.searchParams.forEach((val, key) => {
       let value = val;
       try {
         value = decodeURIComponent(val);
       } catch {}
-
       if (critical.some((c) => key.toLowerCase().includes(c))) {
         while (value.includes("/proxy/")) {
           const idx = value.lastIndexOf("/proxy/");
@@ -204,7 +199,6 @@ function cleanProxyLeakage(urlStr, proxyOrigin) {
         }
       }
     });
-
     if (u.pathname.includes("/proxy/")) {
       const parts = u.pathname.split("/proxy/");
       if (parts.length > 1) {
@@ -225,7 +219,6 @@ function cleanProxyLeakage(urlStr, proxyOrigin) {
   }
 }
 
-// ---------- Service worker ----------
 const SERVICE_WORKER_JS = `
 'use strict';
 var PFX = '/proxy/';
@@ -247,7 +240,6 @@ self.addEventListener('fetch', event => {
 });
 `;
 
-// ---------- Client shim ----------
 function buildShim(targetOrigin, targetHref) {
   const TO = JSON.stringify(targetOrigin);
   const TH = JSON.stringify(targetHref);
@@ -288,7 +280,6 @@ new MutationObserver(m=>m.forEach(mut=>{if(mut.addedNodes)mut.addedNodes.forEach
 })();</script>`;
 }
 
-// ---------- HTML rewriting ----------
 function resolveAndProxy(rawUrl, base) {
   const s = (rawUrl || "").trim();
   if (
@@ -323,12 +314,10 @@ function rewriteHTML(html, targetHref, proxyOrigin) {
     ""
   );
   html = html.replace(/<base\b[^>]*?\/?>/gi, "");
-
   html = html.replace(
     /((?:src|href|action|data|poster|formaction|data-src|data-original|data-lazy)\s*=\s*)(['"])([^'"\s>][^'"\s>]*)\2/gi,
     (_, eq, q, url) => `${eq}${q}${resolveAndProxy(url, base)}${q}`
   );
-
   html = html.replace(
     /(\ssrcset\s*=\s*)(['"])([^'"]+)\2/gi,
     (_, eq, q, srcset) => {
@@ -344,16 +333,13 @@ function rewriteHTML(html, targetHref, proxyOrigin) {
       return `${eq}${q}${rw}${q}`;
     }
   );
-
   html = html.replace(
     /(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi,
     (_, o, css, c) => `${o}${rewriteCSS(css, base.href)}${c}`
   );
-
   const shim = buildShim(base.origin, targetHref);
   const baseTag = `<base href="/proxy/${base.origin}/">`;
   const injection = shim + "\n" + baseTag;
-
   if (/<head\b/i.test(html))
     return html.replace(/(<head\b[^>]*>)/i, `$1\n${injection}`);
   if (/<html\b/i.test(html))
@@ -363,7 +349,6 @@ function rewriteHTML(html, targetHref, proxyOrigin) {
     );
   return injection + "\n" + html;
 }
-
 const HOP_BY_HOP = new Set([
   "connection",
   "keep-alive",
@@ -594,356 +579,6 @@ async function proxyRequest(req, res, targetHref) {
     preq.end();
   });
 }
-
-// ---------- AUTH HANDLERS ----------
-
-async function handleSignup(req, res) {
-  try {
-    const { username, password } = req.body || {};
-
-    if (!username || !password) {
-      return res
-        .status(400)
-        .json({ error: "Username and password are required." });
-    }
-
-    if (password.length < 6) {
-      return res
-        .status(400)
-        .json({ error: "Password must be at least 6 characters." });
-    }
-
-    const email = `${username}@vexacloud.dev`;
-
-    const authRes = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${SUPABASE_ANON_KEY}`
-      },
-      body: JSON.stringify({
-        email,
-        password
-      })
-    });
-
-    const authData = await authRes.json().catch(() => ({}));
-
-    if (!authRes.ok) {
-      const msg =
-        authData?.msg ||
-        authData?.message ||
-        authData?.error_description ||
-        authData?.error ||
-        "Signup failed. Please try a different username or password.";
-      return res.status(400).json({ error: msg });
-    }
-
-    const user = authData.user;
-    if (!user || !user.id) {
-      return res
-        .status(500)
-        .json({ error: "Signup succeeded but user data missing." });
-    }
-
-    const userId = user.id;
-
-    const deviceId = assignDeviceID(req, res);
-
-    const allowRes = await fetch(
-      `${SUPABASE_URL}/rest/v1/private_profiles_sensitive?id=eq.${userId}`,
-      {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: SUPABASE_SERVICE_KEY,
-          Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
-          Prefer: "return=minimal"
-        },
-        body: JSON.stringify({
-          allowed_user_ids: [String(deviceId)]
-        })
-      }
-    );
-
-    if (!allowRes.ok) {
-      const body = await allowRes.text().catch(() => "");
-      console.error("AUTO-APPROVE DEVICE ERROR:", allowRes.status, body);
-    }
-
-    return res.json({
-      ok: true,
-      message: "Account created. Your current device has been approved."
-    });
-  } catch (e) {
-    console.error("SIGNUP ERROR:", e);
-    return res
-      .status(500)
-      .json({ error: "Unexpected error during signup. Please try again." });
-  }
-}
-
-async function handleLogin(req, res) {
-  try {
-    const { username, password } = req.body || {};
-    if (!username || !password) {
-      return res
-        .status(400)
-        .json({ error: "Username and password are required." });
-    }
-
-    const email = `${username}@vexacloud.dev`;
-
-    const authRes = await fetch(
-      `${SUPABASE_URL}/auth/v1/token?grant_type=password`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`
-        },
-        body: JSON.stringify({ email, password })
-      }
-    );
-
-    const data = await authRes.json().catch(() => ({}));
-
-    if (!authRes.ok) {
-      const msg =
-        data?.msg ||
-        data?.message ||
-        data?.error_description ||
-        data?.error ||
-        "Invalid username or password.";
-      return res.status(401).json({ error: msg });
-    }
-
-    const authUser = data.user;
-    const accessToken = data.access_token;
-
-    if (!authUser || !authUser.id || !accessToken) {
-      return res
-        .status(400)
-        .json({ error: "Login failed. Missing user or token data." });
-    }
-
-    const deviceId = assignDeviceID(req, res);
-
-    const rpcRes = await fetch(
-      `${SUPABASE_URL}/rest/v1/rpc/check_device_allowed`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${accessToken}`
-        },
-        body: JSON.stringify({
-          user_uuid: authUser.id,
-          device_id: String(deviceId)
-        })
-      }
-    );
-
-    if (!rpcRes.ok) {
-      const rpcBody = await rpcRes.text().catch(() => "");
-      console.error("DEVICE CHECK ERROR:", rpcRes.status, rpcBody);
-      return res.status(403).json({
-        error:
-          "Unable to verify device access. Please try again later or contact an administrator."
-      });
-    }
-
-    const allowed = await rpcRes.json().catch(() => null);
-
-    if (!allowed) {
-      return res.status(403).json({
-        error:
-          "This device is not approved for this account. Please request a device change."
-      });
-    }
-
-    const token = crypto.randomUUID();
-    sessions.set(token, {
-      userUUID: authUser.id,
-      userId: deviceId,
-      accessToken,
-      lastActive: Date.now()
-    });
-
-    res.cookie("session", token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      path: "/",
-      sameSite: "lax"
-    });
-
-    return res.json({ ok: true });
-  } catch (e) {
-    console.error("LOGIN ERROR:", e);
-    return res
-      .status(500)
-      .json({ error: "Unexpected error during login. Please try again." });
-  }
-}
-
-async function handleChangeDevice(req, res) {
-  try {
-    const { username } = req.body || {};
-    if (!username) {
-      return res
-        .status(400)
-        .json({ error: "Username is required to request a device change." });
-    }
-
-    const deviceId = assignDeviceID(req, res);
-
-    const profileRes = await fetch(
-      `${SUPABASE_URL}/rest/v1/profiles?username=eq.${encodeURIComponent(
-        username
-      )}&select=id,requested_user_ids&limit=1`,
-      {
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`
-        }
-      }
-    );
-    if (!profileRes.ok) {
-      return res
-        .status(400)
-        .json({ error: "Unable to look up profile. Try again later." });
-    }
-    const profiles = await profileRes.json();
-    const profile = profiles[0];
-    if (!profile) {
-      return res
-        .status(404)
-        .json({ error: "No account found with that username." });
-    }
-
-    const current = Array.isArray(profile.requested_user_ids)
-      ? profile.requested_user_ids.map(String)
-      : [];
-    if (!current.includes(String(deviceId))) current.push(String(deviceId));
-
-    const updateRes = await fetch(
-      `${SUPABASE_URL}/rest/v1/profiles?id=eq.${profile.id}`,
-      {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: SUPABASE_SERVICE_KEY,
-          Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
-          Prefer: "return=minimal"
-        },
-        body: JSON.stringify({ requested_user_ids: current })
-      }
-    );
-
-    if (!updateRes.ok) {
-      return res.status(400).json({
-        error:
-          "Could not submit device change request. Please try again later."
-      });
-    }
-
-    return res.json({
-      ok: true,
-      message:
-        "Your device change request has been submitted and is pending approval."
-    });
-  } catch (e) {
-    console.error("CHANGE DEVICE ERROR:", e);
-    return res.status(500).json({
-      error:
-        "Unexpected error while requesting device change. Please try again."
-    });
-  }
-}
-
-async function handleChangePassword(req, res) {
-  try {
-    const { username, currentPassword, newPassword } = req.body || {};
-    if (!username || !currentPassword || !newPassword) {
-      return res.status(400).json({
-        error: "Username, current password, and new password are required."
-      });
-    }
-    if (newPassword.length < 6) {
-      return res
-        .status(400)
-        .json({ error: "New password must be at least 6 characters." });
-    }
-
-    const email = `${username}@vexacloud.dev`;
-
-    const authRes = await fetch(
-      `${SUPABASE_URL}/auth/v1/token?grant_type=password`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`
-        },
-        body: JSON.stringify({ email, password: currentPassword })
-      }
-    );
-    const authData = await authRes.json().catch(() => ({}));
-    if (!authRes.ok) {
-      const msg =
-        authData?.msg ||
-        authData?.message ||
-        authData?.error_description ||
-        authData?.error ||
-        "Current password is incorrect.";
-      return res.status(401).json({ error: msg });
-    }
-
-    const accessToken = authData.access_token;
-    if (!accessToken) {
-      return res.status(400).json({
-        error: "Could not obtain session token to change password."
-      });
-    }
-
-    const changeRes = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${accessToken}`
-      },
-      body: JSON.stringify({ password: newPassword })
-    });
-
-    const changeData = await changeRes.json().catch(() => ({}));
-    if (!changeRes.ok) {
-      const msg =
-        changeData?.msg ||
-        changeData?.message ||
-        changeData?.error_description ||
-        changeData?.error ||
-        "Failed to change password. Please try again.";
-      return res.status(400).json({ error: msg });
-    }
-
-    return res.json({
-      ok: true,
-      message: "Your password has been updated successfully."
-    });
-  } catch (e) {
-    console.error("CHANGE PASSWORD ERROR:", e);
-    return res.status(500).json({
-      error: "Unexpected error while changing password. Please try again."
-    });
-  }
-}
-
-// ---------- PAGES ----------
 function forbiddenPage() {
   return `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>403</title></head><body style="font-family:sans-serif;text-align:center;padding:80px"><h1 style="font-size:80px;color:#d93025">403</h1><p>Access Denied</p><a href="/">Return to Homepage</a></body></html>`;
 }
@@ -951,7 +586,7 @@ function forbiddenPage() {
 function loginPage() {
   return `<!DOCTYPE html>
 <html><head>
-  <title>VexaCloud | Login</title>
+  <title>VexaCloud | Admin Login</title>
   <link rel="icon" href="https://vexacloud-assets.github.io/images/favicon.png">
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <script>(function(){
@@ -995,12 +630,12 @@ function loginPage() {
   </style>
 </head><body>
 <div id="ov">
-  <div id="ld"><div class="lt">VexaCloud</div><div class="sp"></div><div class="ls">Loading secure session…</div></div>
+  <div id="ld"><div class="lt">VexaCloud</div><div class="sp"></div><div class="ls">Loading secure admin session…</div></div>
   <div id="bx"><div class="co">
-    <h1>VexaCloud | User</h1>
+    <h1>VexaCloud | Admin</h1>
     <div class="tabs">
       <div class="tab" data-tab="su">Create Account</div>
-      <div class="tab active" data-tab="li">Log In</div>
+      <div class="tab active" data-tab="li">Admin Login</div>
     </div>
     <div id="su" class="tc">
       <label>Username</label><input type="text" id="su-u" autocomplete="username">
@@ -1010,7 +645,7 @@ function loginPage() {
     <div id="li" class="tc active">
       <label>Username</label><input type="text" id="li-u" autocomplete="username">
       <label>Password</label><input type="password" id="li-p" autocomplete="current-password">
-      <button id="li-b">Log In</button><div id="li-m" class="msg"></div>
+      <button id="li-b">Admin Log In</button><div id="li-m" class="msg"></div>
       <div class="aux-actions">
         <a class="aux-primary" href="/auth/change-device">Request Device Change</a>
         <a class="aux-secondary" href="/auth/change-password">Change Password</a>
@@ -1024,8 +659,7 @@ function loginPage() {
     t.classList.add('active');document.getElementById(t.dataset.tab).classList.add('active');
   });});
   async function post(url,body,m){
-    m.textContent='';
-    m.className='msg';
+    m.textContent='';m.className='msg';
     try{
       var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       var d=await r.json();
@@ -1049,7 +683,7 @@ function loginPage() {
     var p=document.getElementById('li-p').value;
     if(!u||!p){m.textContent='Please enter a username and password.';m.className='msg err';return;}
     var d=await post('/__auth/login',{username:u,password:p},m);
-    if(d){m.textContent='Welcome – loading your workspace…';m.className='msg ok';setTimeout(function(){location.reload();},800);}
+    if(d){m.textContent='Welcome admin – loading workspace…';m.className='msg ok';setTimeout(function(){location.reload();},800);}
   };
   window.addEventListener('load',function(){
     document.getElementById('ld').style.display='none';
@@ -1081,7 +715,7 @@ function changeDevicePage() {
 </head><body>
   <div class="card">
     <h1>Request Device Change</h1>
-    <p>This will submit your current device for approval. An administrator must approve it before you can log in from this device.</p>
+    <p>This will submit your current device for approval by an administrator.</p>
     <label>Username</label>
     <input type="text" id="cd-u" autocomplete="username">
     <button id="cd-b">Submit Device Change Request</button>
@@ -1169,20 +803,330 @@ function changePasswordPage() {
 <\/script>
 </body></html>`;
 }
+async function isAdminUser(userId) {
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/private_profiles_sensitive?id=eq.${userId}&select=role`,
+      {
+        headers: {
+          apikey: SUPABASE_SERVICE_KEY,
+          Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`
+        }
+      }
+    );
+    if (!res.ok) return false;
+    const rows = await res.json().catch(() => []);
+    const row = rows[0];
+    if (!row) return false;
+    return String(row.role || "").toLowerCase() === "admin";
+  } catch (e) {
+    console.error("ADMIN CHECK ERROR:", e);
+    return false;
+  }
+}
 
-// ---------- ROUTES ----------
+// SIGNUP — creates auth user + auto‑approves device (allowed_user_ids)
+app.post("/__auth/signup", async (req, res) => {
+  try {
+    const { username, password } = req.body || {};
+    if (!username || !password)
+      return res.status(400).json({ error: "Missing username or password." });
+
+    const email = `${username}@vexacloud.dev`;
+
+    const signupRes = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`
+      },
+      body: JSON.stringify({ email, password })
+    });
+
+    const signupData = await signupRes.json().catch(() => ({}));
+
+    if (!signupRes.ok)
+      return res.status(400).json({
+        error:
+          signupData.error_description ||
+          signupData.message ||
+          "Signup failed."
+      });
+
+    const userId = signupData.user.id;
+    const deviceId = String(assignDeviceID(req, res));
+
+    await fetch(
+      `${SUPABASE_URL}/rest/v1/private_profiles_sensitive?id=eq.${userId}`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: SUPABASE_SERVICE_KEY,
+          Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
+          Prefer: "return=minimal"
+        },
+        body: JSON.stringify({
+          allowed_user_ids: [deviceId]
+        })
+      }
+    );
+
+    return res.json({
+      ok: true,
+      message:
+        "Account created and this device has been approved. Only admins can log in."
+    });
+  } catch (err) {
+    console.error("SIGNUP ERROR:", err);
+    return res.status(500).json({ error: "Unexpected signup error." });
+  }
+});
+
+// LOGIN — admin‑only, device‑checked
+app.post("/__auth/login", async (req, res) => {
+  try {
+    const { username, password } = req.body || {};
+    if (!username || !password)
+      return res.status(400).json({ error: "Username and password are required." });
+
+    const email = `${username}@vexacloud.dev`;
+    const deviceId = String(assignDeviceID(req, res));
+
+    // 1. LOGIN FIRST
+    const loginRes = await fetch(
+      `${SUPABASE_URL}/auth/v1/token?grant_type=password`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`
+        },
+        body: JSON.stringify({ email, password })
+      }
+    );
+
+    const loginData = await loginRes.json().catch(() => ({}));
+
+    if (!loginRes.ok)
+      return res.status(401).json({
+        error:
+          loginData.error_description ||
+          loginData.message ||
+          "Invalid username or password."
+      });
+
+    const accessToken = loginData.access_token;
+    const userId = loginData.user.id;
+
+    // 2. ADMIN CHECK
+    const isAdmin = await isAdminUser(userId);
+    if (!isAdmin)
+      return res.status(403).json({
+        error: "This account is not an admin. Only admins can log in."
+      });
+
+    // 3. DEVICE CHECK
+    const rpcRes = await fetch(
+      `${SUPABASE_URL}/rest/v1/rpc/check_device_allowed`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${accessToken}`
+        },
+        body: JSON.stringify({
+          user_uuid: userId,
+          device_id: deviceId
+        })
+      }
+    );
+
+    const allowed = await rpcRes.json().catch(() => false);
+
+    if (!allowed)
+      return res.status(403).json({
+        error: "This device is not approved. Please request a device change."
+      });
+
+    // 4. CREATE SESSION
+    const token = crypto.randomUUID();
+    sessions.set(token, {
+      userUUID: userId,
+      accessToken,
+      lastActive: Date.now()
+    });
+
+    res.cookie("session", token, {
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/"
+    });
+
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error("LOGIN ERROR:", err);
+    return res.status(500).json({ error: "Unexpected login error." });
+  }
+});
+
+// DEVICE CHANGE REQUEST
+app.post("/__auth/change-device", async (req, res) => {
+  try {
+    const { username } = req.body || {};
+    if (!username)
+      return res
+        .status(400)
+        .json({ error: "Username is required to request a device change." });
+
+    const deviceId = String(assignDeviceID(req, res));
+
+    const profileRes = await fetch(
+      `${SUPABASE_URL}/rest/v1/profiles?username=eq.${encodeURIComponent(
+        username
+      )}&select=id,requested_user_ids&limit=1`,
+      {
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`
+        }
+      }
+    );
+    if (!profileRes.ok)
+      return res
+        .status(400)
+        .json({ error: "Unable to look up profile. Try again later." });
+
+    const profiles = await profileRes.json().catch(() => []);
+    const profile = profiles[0];
+    if (!profile)
+      return res
+        .status(404)
+        .json({ error: "No account found with that username." });
+
+    const current = Array.isArray(profile.requested_user_ids)
+      ? profile.requested_user_ids.map(String)
+      : [];
+    if (!current.includes(deviceId)) current.push(deviceId);
+
+    const updateRes = await fetch(
+      `${SUPABASE_URL}/rest/v1/profiles?id=eq.${profile.id}`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: SUPABASE_SERVICE_KEY,
+          Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
+          Prefer: "return=minimal"
+        },
+        body: JSON.stringify({ requested_user_ids: current })
+      }
+    );
+
+    if (!updateRes.ok)
+      return res.status(400).json({
+        error:
+          "Could not submit device change request. Please try again later."
+      });
+
+    return res.json({
+      ok: true,
+      message:
+        "Your device change request has been submitted and is pending admin approval."
+    });
+  } catch (err) {
+    console.error("DEVICE REQUEST ERROR:", err);
+    return res.status(500).json({
+      error:
+        "Unexpected error while requesting device change. Please try again."
+    });
+  }
+});
+
+// CHANGE PASSWORD
+app.post("/__auth/change-password", async (req, res) => {
+  try {
+    const { username, currentPassword, newPassword } = req.body || {};
+    if (!username || !currentPassword || !newPassword)
+      return res.status(400).json({
+        error: "Username, current password, and new password are required."
+      });
+    if (newPassword.length < 6)
+      return res
+        .status(400)
+        .json({ error: "New password must be at least 6 characters." });
+
+    const email = `${username}@vexacloud.dev`;
+
+    const loginRes = await fetch(
+      `${SUPABASE_URL}/auth/v1/token?grant_type=password`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`
+        },
+        body: JSON.stringify({ email, password: currentPassword })
+      }
+    );
+
+    const loginData = await loginRes.json().catch(() => ({}));
+
+    if (!loginRes.ok)
+      return res.status(401).json({
+        error:
+          loginData.error_description ||
+          loginData.message ||
+          "Current password is incorrect."
+      });
+
+    const accessToken = loginData.access_token;
+    if (!accessToken)
+      return res
+        .status(400)
+        .json({ error: "Could not obtain session token to change password." });
+
+    const updateRes = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${accessToken}`
+      },
+      body: JSON.stringify({ password: newPassword })
+    });
+
+    const updateData = await updateRes.json().catch(() => ({}));
+
+    if (!updateRes.ok)
+      return res.status(400).json({
+        error:
+          updateData.error_description ||
+          updateData.message ||
+          "Password update failed."
+      });
+
+    return res.json({
+      ok: true,
+      message: "Password updated successfully."
+    });
+  } catch (err) {
+    console.error("PASSWORD ERROR:", err);
+    return res.status(500).json({ error: "Unexpected password error." });
+  }
+});
 app.get("/proxy-sw.js", (req, res) => {
-  if (!getSession(req, res)) return res.status(401).send(loginPage());
+  const session = getSession(req, res);
+  if (!session) return res.status(401).send(loginPage());
   res.set("Content-Type", "application/javascript; charset=UTF-8");
   res.set("Service-Worker-Allowed", "/");
   res.set("Cache-Control", "no-store");
   res.send(SERVICE_WORKER_JS);
 });
-
-app.post("/__auth/signup", handleSignup);
-app.post("/__auth/login", handleLogin);
-app.post("/__auth/change-device", handleChangeDevice);
-app.post("/__auth/change-password", handleChangePassword);
 
 app.get("/auth/change-device", (req, res) => {
   res.set("Content-Type", "text/html; charset=UTF-8");
@@ -1200,6 +1144,7 @@ app.get("/banned/:uid.html", async (req, res) => {
   res.send(c);
 });
 
+// Admin‑only proxy
 app.use("/proxy/*", async (req, res) => {
   const session = getSession(req, res);
   if (!session) return res.status(401).send(loginPage());
@@ -1211,6 +1156,7 @@ app.use("/proxy/*", async (req, res) => {
   await proxyRequest(req, res, raw);
 });
 
+// Static / workspace router (admin‑only)
 app.use(async (req, res) => {
   const userId = assignUserID(req, res);
   const ban = await checkBan(userId);
@@ -1260,5 +1206,5 @@ app.use(async (req, res) => {
 });
 
 app.listen(PORT, () =>
-  console.log(`VexaCloud running on http://localhost:${PORT}`)
+  console.log(`VexaCloud admin server running on http://localhost:${PORT}`)
 );
