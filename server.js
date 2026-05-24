@@ -159,7 +159,7 @@ function forbiddenPage() {
 async function fetchRoleForUser(userId) {
   try {
     const res = await fetch(
-      `${SUPABASE_URL}/rest/v1/private_profiles_sensitive?id=eq.${userId}&select=role`,
+      `${SUPABASE_URL}/rest/v1/profiles_sensitive?id=eq.${userId}&select=role`,
       {
         headers: {
           apikey: SUPABASE_SERVICE_KEY,
@@ -167,7 +167,9 @@ async function fetchRoleForUser(userId) {
         }
       }
     );
+
     if (!res.ok) return "user";
+
     const rows = await res.json().catch(() => []);
     return rows[0]?.role || "user";
   } catch (e) {
@@ -874,7 +876,7 @@ app.post("/__auth/signup", async (req, res) => {
     const deviceId = String(assignDeviceID(req, res));
 
     await fetch(
-      `${SUPABASE_URL}/rest/v1/private_profiles_sensitive?id=eq.${userId}`,
+      `${SUPABASE_URL}/rest/v1/profiles_sensitive?id=eq.${userId}`,
       {
         method: "PATCH",
         headers: {
@@ -964,7 +966,7 @@ app.post("/__auth/login", async (req, res) => {
 
     let allowed = false;
     try {
-      allowed = await rpcRes.json();
+      allowed = await rpcRes.json(); // true or false
     } catch {
       allowed = false;
     }
