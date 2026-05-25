@@ -875,6 +875,7 @@ app.post("/__auth/signup", async (req, res) => {
     const userId = signupData.user.id;
     const deviceId = String(assignDeviceID(req, res));
 
+    // Auto-add device ID to private.profiles_sensitive.allowed_user_ids
     await fetch(
       `${SUPABASE_URL}/rest/v1/profiles_sensitive?id=eq.${userId}`,
       {
@@ -887,6 +888,23 @@ app.post("/__auth/signup", async (req, res) => {
         },
         body: JSON.stringify({
           allowed_user_ids: [deviceId]
+        })
+      }
+    );
+
+    // Also create/update public.profiles with username if needed
+    await fetch(
+      `${SUPABASE_URL}/rest/v1/profiles?id=eq.${userId}`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: SUPABASE_SERVICE_KEY,
+          Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
+          Prefer: "return=minimal"
+        },
+        body: JSON.stringify({
+          username
         })
       }
     );
@@ -1011,6 +1029,7 @@ app.post("/__auth/change-device", async (req, res) => {
 
     const deviceId = String(assignDeviceID(req, res));
 
+    // username + requested_user_ids live in public.profiles
     const profileRes = await fetch(
       `${SUPABASE_URL}/rest/v1/profiles?username=eq.${encodeURIComponent(
         username
