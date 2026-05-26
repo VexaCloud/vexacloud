@@ -142,7 +142,6 @@ function forbiddenPage() {
   return `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>403</title></head><body style="font-family:sans-serif;text-align:center;padding:80px"><h1 style="font-size:80px;color:#d93025">403</h1><p>Access Denied</p><a href="/">Return to Homepage</a></body></html>`;
 }
 
-// --- Supabase helper (minimal logging) ---
 async function sb(url, options) {
   const res = await fetch(url, options);
   const text = await res.text();
@@ -155,8 +154,7 @@ async function sb(url, options) {
   return { status: res.status, data };
 }
 
-// --- Role fetch from private.profiles_sensitive ---
-async function fetchRoleForUser(userId) {
+async function fetchRoleAndAllowed(userId) {
   try {
     const { status, data } = await sb(
       `${SUPABASE_URL}/rest/v1/profiles_sensitive?id=eq.${userId}&select=id,role,allowed_user_ids`,
@@ -167,11 +165,17 @@ async function fetchRoleForUser(userId) {
         }
       }
     );
-    if (status !== 200 || !Array.isArray(data) || !data[0]) return "user";
-    return data[0].role || "user";
+    if (status !== 200 || !Array.isArray(data) || !data[0]) {
+      return { role: "user", allowed_user_ids: null };
+    }
+    const row = data[0];
+    return {
+      role: row.role || "user",
+      allowed_user_ids: row.allowed_user_ids ?? null
+    };
   } catch (e) {
-    console.error("ROLE FETCH ERROR:", e);
-    return "user";
+    console.error("ROLE/ALLOWED FETCH ERROR:", e);
+    return { role: "user", allowed_user_ids: null };
   }
 }
 
@@ -835,7 +839,7 @@ function changePasswordPage() {
 
 // --- AUTH ROUTES ---
 
-// Signup: create auth user, ensure private row, set allowed_user_ids, set username
+// Signup: create auth user, write requested_user_ids (JSONB) in public.profiles
 app.post("/__auth/signup", async (req, res) => {
   try {
     const { username, password } = req.body || {};
@@ -843,6 +847,7 @@ app.post("/__auth/signup", async (req, res) => {
       return res.status(400).json({ error: "Missing username or password." });
 
     const email = `${username}@vexacloud.dev`;
+    const deviceId = String(assignUserID(req, res)); // userID as device identifier
 
     const { status: sStatus, data: sData } = await sb(
       `${SUPABASE_URL}/auth/v1/signup`,
@@ -876,25 +881,8 @@ app.post("/__auth/signup", async (req, res) => {
     }
 
     const userId = sData.user.id;
-    const deviceId = String(assignUserID(req, res)); // use userID as device identifier
 
-    // Ensure private.profiles_sensitive row exists and set allowed_user_ids
-    await sb(`${SUPABASE_URL}/rest/v1/profiles_sensitive`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        apikey: SUPABASE_SERVICE_KEY,
-        Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
-        Prefer: "resolution=merge-duplicates"
-      },
-      body: JSON.stringify({
-        id: userId,
-        role: "user",
-        allowed_user_ids: [deviceId] // ["userID"]
-      })
-    });
-
-    // Ensure public.profiles row exists with username
+    // Ensure public.profiles row exists with username and requested_user_ids = ["userID"]
     await sb(`${SUPABASE_URL}/rest/v1/profiles`, {
       method: "POST",
       headers: {
@@ -905,13 +893,31 @@ app.post("/__auth/signup", async (req, res) => {
       },
       body: JSON.stringify({
         id: userId,
-        username
+        username,
+        requested_user_ids: [deviceId] // JSONB array
+      })
+    });
+
+    // Ensure private.profiles_sensitive row exists with default role 'user'
+    await sb(`${SUPABASE_URL}/rest/v1/profiles_sensitive`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: SUPABASE_SERVICE_KEY,
+        Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
+        Prefer: "resolution=merge-duplicates"
+      },
+      body: JSON.stringify({
+        id: userId,
+        role: "user"
+        // allowed_user_ids will be filled by trigger from requested_user_ids
       })
     });
 
     return res.json({
       ok: true,
-      message: "Account created and this device (userID) is approved."
+      message:
+        "Account created. Pending approval."
     });
   } catch (err) {
     console.error("SIGNUP ERROR:", err);
@@ -919,7 +925,7 @@ app.post("/__auth/signup", async (req, res) => {
   }
 });
 
-// Login: check role, device via RPC, create session, superadmin redirect
+// Login: check role, allowed_user_ids (JSONB), device via RPC, create session
 app.post("/__auth/login", async (req, res) => {
   try {
     const { username, password } = req.body || {};
@@ -927,7 +933,7 @@ app.post("/__auth/login", async (req, res) => {
       return res.status(400).json({ error: "Username and password are required." });
 
     const email = `${username}@vexacloud.dev`;
-    const deviceId = String(assignUserID(req, res)); // same userID-based device
+    const deviceId = String(assignUserID(req, res)); // userID
 
     const { status: lStatus, data: lData } = await sb(
       `${SUPABASE_URL}/auth/v1/token?grant_type=password`,
@@ -955,7 +961,7 @@ app.post("/__auth/login", async (req, res) => {
     const accessToken = lData.access_token;
     const userId = lData.user.id;
 
-    const role = await fetchRoleForUser(userId);
+    const { role, allowed_user_ids } = await fetchRoleAndAllowed(userId);
 
     // role = 'user' => not approved
     if (role === "user") {
@@ -966,55 +972,20 @@ app.post("/__auth/login", async (req, res) => {
 
     const isSuperadmin = role === "superadmin";
 
-    // Device check via RPC using service key
-    const { status: rpcStatus, data: rpcData } = await sb(
-      `${SUPABASE_URL}/rest/v1/rpc/check_device_allowed`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: SUPABASE_SERVICE_KEY,
-          Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`
-        },
-        body: JSON.stringify({
-          user_uuid: userId,
-          device_id: deviceId // userID
-        })
-      }
-    );
+    // Device approval logic:
+    // - if allowed_user_ids is null => allow all devices
+    // - else must contain deviceId
+    let deviceAllowed = true;
 
-    let allowed = false;
-
-    if (rpcStatus === 200) {
-      // handle common shapes: boolean, "true", {check_device_allowed: true}, [ {check_device_allowed: true} ]
-      if (typeof rpcData === "boolean") {
-        allowed = rpcData;
-      } else if (typeof rpcData === "string") {
-        allowed = rpcData === "true";
-      } else if (Array.isArray(rpcData) && rpcData[0]) {
-        const v =
-          rpcData[0].check_device_allowed ??
-          rpcData[0].allowed ??
-          rpcData[0].result;
-        if (typeof v === "boolean") allowed = v;
-        else if (typeof v === "string") allowed = v === "true";
-      } else if (rpcData && typeof rpcData === "object") {
-        const v =
-          rpcData.check_device_allowed ??
-          rpcData.allowed ??
-          rpcData.result;
-        if (typeof v === "boolean") allowed = v;
-        else if (typeof v === "string") allowed = v === "true";
+    if (allowed_user_ids !== null) {
+      if (Array.isArray(allowed_user_ids)) {
+        deviceAllowed = allowed_user_ids.map(String).includes(deviceId);
+      } else {
+        deviceAllowed = false;
       }
     }
 
-    // If RPC indicates "no restriction" (NULL allowed_user_ids), it should return NULL/undefined.
-    // In that case, treat as allowed.
-    if (allowed === null || allowed === undefined) {
-      allowed = true;
-    }
-
-    if (!allowed) {
+    if (!deviceAllowed) {
       return res.status(403).json({
         error: "This device is not approved. Please request a device change."
       });
@@ -1045,7 +1016,7 @@ app.post("/__auth/login", async (req, res) => {
   }
 });
 
-// Device change: add userID to requested_user_ids in public.profiles
+// Device change: add userID to requested_user_ids (JSONB) in public.profiles
 app.post("/__auth/change-device", async (req, res) => {
   try {
     const { username } = req.body || {};
@@ -1219,7 +1190,7 @@ app.use("/admin", async (req, res, next) => {
   if (!session) return res.status(401).send(loginPage());
 
   const userId = session.userUUID;
-  const role = await fetchRoleForUser(userId);
+  const { role } = await fetchRoleAndAllowed(userId);
 
   if (role !== "superadmin") {
     return res.status(403).send(forbiddenPage());
