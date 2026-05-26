@@ -169,22 +169,36 @@ async function sb(url, options) {
   return { status: res.status, data };
 }
 
+// Service-role GET headers for private schema
+function privateReadHeaders() {
+  return {
+    apikey: SUPABASE_SERVICE_KEY,
+    Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
+    "Accept-Profile": "private"
+  };
+}
+
+// Service-role write headers for private schema
+function privateWriteHeaders(prefer = "return=minimal") {
+  return {
+    "Content-Type": "application/json",
+    apikey: SUPABASE_SERVICE_KEY,
+    Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
+    "Content-Profile": "private",
+    Prefer: prefer
+  };
+}
+
 // READ role + allowed_user_ids + username from private.profiles_sensitive
-// REST path: /rest/v1/private_profiles_sensitive
 async function fetchRoleAndAllowed(userId) {
   try {
     const { status, data } = await sb(
-      `${SUPABASE_URL}/rest/v1/private_profiles_sensitive?id=eq.${userId}&select=id,role,allowed_user_ids,username`,
-      {
-        headers: {
-          apikey: SUPABASE_SERVICE_KEY,
-          Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`
-        }
-      }
+      `${SUPABASE_URL}/rest/v1/profiles_sensitive?id=eq.${userId}&select=id,role,allowed_user_ids,username`,
+      { headers: privateReadHeaders() }
     );
 
     if (status !== 200 || !Array.isArray(data) || !data[0]) {
-      console.error("private_profiles_sensitive fetch empty/failed:", status, data);
+      console.error("profiles_sensitive fetch empty/failed:", status, data);
       return { role: "user", allowed_user_ids: null, username: null };
     }
 
@@ -435,9 +449,7 @@ function buildReqHeaders(incoming, targetHost, targetOrigin) {
     const l = k.toLowerCase();
     if (
       HOP_BY_HOP.has(l) ||
-      ["host", "x-forwarded-for", "x-forwarded-host", "via", "forwarded"].includes(
-        l
-      )
+      ["host", "x-forwarded-for", "x-forwarded-host", "via", "forwarded"].includes(l)
     )
       continue;
     if (l === "origin") {
@@ -474,8 +486,7 @@ function buildResHeaders(incoming, targetOrigin, proxyOrigin) {
           .replace(/;\s*samesite=[^;]+/gi, "; SameSite=Lax")
           .replace(
             /;\s*path=([^;]*)/gi,
-            (_, p) =>
-              `; Path=/proxy/${targetOrigin}${p === "/" ? "" : p}`
+            (_, p) => `; Path=/proxy/${targetOrigin}${p === "/" ? "" : p}`
           )
       );
       continue;
@@ -566,8 +577,7 @@ async function proxyRequest(req, res, targetHref) {
   return new Promise((resolve) => {
     const opts = {
       hostname: targetUrl.hostname,
-      port:
-        targetUrl.port || (targetUrl.protocol === "https:" ? 443 : 80),
+      port: targetUrl.port || (targetUrl.protocol === "https:" ? 443 : 80),
       path: targetUrl.pathname + targetUrl.search + targetUrl.hash,
       method: req.method,
       headers: reqHeaders,
@@ -739,7 +749,7 @@ function loginPage() {
     var d=await post('/__auth/login',{username:u,password:p},m);
     if(d){
       m.textContent='Signing you in…';m.className='msg ok';
-      if(d.redirect){window.location = d.redirect;}
+      if(d.redirect){window.location=d.redirect;}
       else{setTimeout(function(){location.reload();},500);}
     }
   };
@@ -863,11 +873,10 @@ function changePasswordPage() {
 }
 
 // ------------------------------
-// AUTH ROUTES (NO CUSTOM TRIGGERS)
+// AUTH ROUTES
 // ------------------------------
 
-// SIGNUP — Auth creates user; DB trigger inserts row into private.profiles_sensitive;
-// we PATCH that row with username, role, allowed_user_ids.
+// SIGNUP — creates auth user, then inserts directly into private.profiles_sensitive
 app.post("/__auth/signup", async (req, res) => {
   try {
     const { username, password } = req.body || {};
@@ -901,35 +910,19 @@ app.post("/__auth/signup", async (req, res) => {
       return res.status(400).json({ error: msg });
     }
 
-    const userId = sData.user.id;
+    const userId = sData.user?.id;
+    if (!userId) {
+      return res.status(400).json({ error: "Signup failed: no user ID returned." });
+    }
 
-    // 2. Insert into public.profiles (basic public info)
-    await sb(`${SUPABASE_URL}/rest/v1/profiles`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        apikey: SUPABASE_SERVICE_KEY,
-        Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
-        Prefer: "return=representation"
-      },
-      body: JSON.stringify({
-        id: userId,
-        username
-      })
-    });
-
-    // 3. PATCH private.profiles_sensitive row created by trigger
-    await sb(
-      `${SUPABASE_URL}/rest/v1/private_profiles_sensitive?id=eq.${userId}`,
+    // 2. Insert directly into private.profiles_sensitive (no trigger needed, no public.profiles)
+    const { status: iStatus, data: iData } = await sb(
+      `${SUPABASE_URL}/rest/v1/profiles_sensitive`,
       {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: SUPABASE_SERVICE_KEY,
-          Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
-          Prefer: "return=minimal"
-        },
+        method: "POST",
+        headers: privateWriteHeaders("return=minimal"),
         body: JSON.stringify({
+          id: userId,
           username,
           role: "user",
           allowed_user_ids: [deviceId]
@@ -937,9 +930,14 @@ app.post("/__auth/signup", async (req, res) => {
       }
     );
 
+    if (iStatus < 200 || iStatus >= 300) {
+      console.error("Profile insert failed:", iStatus, iData);
+      return res.status(400).json({ error: "Could not create user profile." });
+    }
+
     return res.json({
       ok: true,
-      message: "Account created. An admin must approve your account."
+      message: "Account created. An admin must approve your account before you can sign in."
     });
   } catch (err) {
     console.error("SIGNUP ERROR:", err);
@@ -947,7 +945,7 @@ app.post("/__auth/signup", async (req, res) => {
   }
 });
 
-// LOGIN — check role + allowed_user_ids (null = allow all devices)
+// LOGIN — verifies credentials, checks role + device against private table
 app.post("/__auth/login", async (req, res) => {
   try {
     const { username, password } = req.body || {};
@@ -981,36 +979,35 @@ app.post("/__auth/login", async (req, res) => {
       return res.status(401).json({ error: msg });
     }
 
-    const userId = lData.user.id;
+    const userId = lData.user?.id;
     const accessToken = lData.access_token;
+
+    if (!userId || !accessToken) {
+      return res.status(401).json({ error: "Login failed: incomplete response from auth." });
+    }
 
     // 2. Fetch role + allowed_user_ids from private table
     const { role, allowed_user_ids } = await fetchRoleAndAllowed(userId);
 
-    // Only admin/superadmin allowed
+    // 3. Role check — only admin/superadmin can log in
     if (role !== "admin" && role !== "superadmin") {
       return res.status(403).json({ error: "Your account is not approved yet." });
     }
 
-    // 3. Device approval
-    let deviceAllowed = true;
-
-    // If allowed_user_ids is null → allow all devices
+    // 4. Device check — null means all devices are allowed
     if (allowed_user_ids !== null) {
-      if (Array.isArray(allowed_user_ids)) {
-        deviceAllowed = allowed_user_ids.map(String).includes(deviceId);
-      } else {
-        deviceAllowed = false;
+      const allowed = Array.isArray(allowed_user_ids)
+        ? allowed_user_ids.map(String).includes(deviceId)
+        : false;
+
+      if (!allowed) {
+        return res.status(403).json({
+          error: "This device is not approved. Please request a device change."
+        });
       }
     }
 
-    if (!deviceAllowed) {
-      return res.status(403).json({
-        error: "This device is not approved. Please request a device change."
-      });
-    }
-
-    // 4. Create session
+    // 5. Create server-side session
     const token = crypto.randomUUID();
     sessions.set(token, {
       userUUID: userId,
@@ -1036,7 +1033,7 @@ app.post("/__auth/login", async (req, res) => {
   }
 });
 
-// CHANGE DEVICE — update allowed_user_ids in private table
+// CHANGE DEVICE — looks up user in private table directly, adds current device to allowed list
 app.post("/__auth/change-device", async (req, res) => {
   try {
     const { username } = req.body || {};
@@ -1045,36 +1042,28 @@ app.post("/__auth/change-device", async (req, res) => {
 
     const deviceId = String(assignUserID(req, res));
 
-    // 1. Lookup userId from public.profiles by username
+    // 1. Lookup userId from private.profiles_sensitive by username
     const { status: pStatus, data: pData } = await sb(
-      `${SUPABASE_URL}/rest/v1/profiles?username=eq.${encodeURIComponent(
-        username
-      )}&select=id&limit=1`,
-      {
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`
-        }
-      }
+      `${SUPABASE_URL}/rest/v1/profiles_sensitive?username=eq.${encodeURIComponent(username)}&select=id,role,allowed_user_ids&limit=1`,
+      { headers: privateReadHeaders() }
     );
 
     if (pStatus !== 200 || !Array.isArray(pData) || !pData[0])
       return res.status(404).json({ error: "User not found." });
 
-    const userId = pData[0].id;
+    const row = pData[0];
+    const userId = row.id;
+    const role = row.role || "user";
+    const allowed_user_ids = row.allowed_user_ids ?? null;
 
-    // 2. Fetch existing role + allowed_user_ids from private
-    const { role, allowed_user_ids } = await fetchRoleAndAllowed(userId);
-
+    // 2. Role check
     if (role !== "admin" && role !== "superadmin") {
-      return res.status(403).json({
-        error: "Your account is not approved yet."
-      });
+      return res.status(403).json({ error: "Your account is not approved yet." });
     }
 
+    // 3. Build new allowed list
     let newAllowed;
     if (allowed_user_ids === null) {
-      // null → previously “all devices”; now explicitly add this one
       newAllowed = [deviceId];
     } else if (Array.isArray(allowed_user_ids)) {
       const set = new Set(allowed_user_ids.map(String));
@@ -1084,17 +1073,12 @@ app.post("/__auth/change-device", async (req, res) => {
       newAllowed = [deviceId];
     }
 
-    // 3. Update private table
+    // 4. Update private table
     const { status: uStatus } = await sb(
-      `${SUPABASE_URL}/rest/v1/private_profiles_sensitive?id=eq.${userId}`,
+      `${SUPABASE_URL}/rest/v1/profiles_sensitive?id=eq.${userId}`,
       {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: SUPABASE_SERVICE_KEY,
-          Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
-          Prefer: "return=minimal"
-        },
+        headers: privateWriteHeaders("return=minimal"),
         body: JSON.stringify({ allowed_user_ids: newAllowed })
       }
     );
@@ -1116,7 +1100,7 @@ app.post("/__auth/change-device", async (req, res) => {
   }
 });
 
-// CHANGE PASSWORD
+// CHANGE PASSWORD — verifies current password then updates via Supabase Auth
 app.post("/__auth/change-password", async (req, res) => {
   try {
     const { username, currentPassword, newPassword } = req.body || {};
@@ -1127,6 +1111,7 @@ app.post("/__auth/change-password", async (req, res) => {
 
     const email = `${username}@vexacloud.dev`;
 
+    // 1. Verify current credentials
     const { status: lStatus, data: lData } = await sb(
       `${SUPABASE_URL}/auth/v1/token?grant_type=password`,
       {
@@ -1152,10 +1137,11 @@ app.post("/__auth/change-password", async (req, res) => {
 
     const accessToken = lData.access_token;
 
+    // 2. Update password using the user's own token
     const { status: uStatus, data: uData } = await sb(
       `${SUPABASE_URL}/auth/v1/user`,
       {
-        method: "PATCH",
+        method: "PUT",
         headers: {
           "Content-Type": "application/json",
           apikey: SUPABASE_ANON_KEY,
@@ -1175,10 +1161,7 @@ app.post("/__auth/change-password", async (req, res) => {
       return res.status(400).json({ error: msg });
     }
 
-    return res.json({
-      ok: true,
-      message: "Password updated successfully."
-    });
+    return res.json({ ok: true, message: "Password updated successfully." });
   } catch (err) {
     console.error("PASSWORD ERROR:", err);
     return res.status(500).json({ error: "Unexpected password error." });
@@ -1214,14 +1197,13 @@ app.get("/banned/:uid.html", async (req, res) => {
 });
 
 // ------------------------------
-// ADMIN GUARD (role from private)
+// ADMIN GUARD
 // ------------------------------
 app.use("/admin", async (req, res, next) => {
   const session = getSession(req, res);
   if (!session) return res.status(401).send(loginPage());
 
-  const userId = session.userUUID;
-  const { role } = await fetchRoleAndAllowed(userId);
+  const { role } = await fetchRoleAndAllowed(session.userUUID);
 
   if (role !== "superadmin") {
     return res.status(403).send(forbiddenPage());
