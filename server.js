@@ -1,4 +1,4 @@
-// server.js — Full, trigger‑free, RLS‑compatible version
+// server.js — Full, trigger‑aware, RLS‑compatible version
 import express from "express";
 import cookieParser from "cookie-parser";
 import path from "path";
@@ -169,6 +169,7 @@ async function sb(url, options) {
   return { status: res.status, data };
 }
 
+// Read role + allowed_user_ids from private.profiles_sensitive using service key
 async function fetchRoleAndAllowed(userId) {
   try {
     const { status, data } = await sb(
@@ -858,10 +859,10 @@ function changePasswordPage() {
 }
 
 // ------------------------------
-// AUTH ROUTES (NO TRIGGERS)
+// AUTH ROUTES (NO CUSTOM TRIGGERS)
 // ------------------------------
 
-// SIGNUP — Supabase Auth creates user, server inserts into public + private
+// SIGNUP — Auth creates user; trigger creates private row; we PATCH that row
 app.post("/__auth/signup", async (req, res) => {
   try {
     const { username, password } = req.body || {};
@@ -871,6 +872,7 @@ app.post("/__auth/signup", async (req, res) => {
     const email = `${username}@vexacloud.dev`;
     const deviceId = String(assignUserID(req, res));
 
+    // 1. Create auth user
     const { status: sStatus, data: sData } = await sb(
       `${SUPABASE_URL}/auth/v1/signup`,
       {
@@ -896,7 +898,7 @@ app.post("/__auth/signup", async (req, res) => {
 
     const userId = sData.user.id;
 
-    // public.profiles
+    // 2. Insert into public.profiles
     await sb(`${SUPABASE_URL}/rest/v1/profiles`, {
       method: "POST",
       headers: {
@@ -911,22 +913,24 @@ app.post("/__auth/signup", async (req, res) => {
       })
     });
 
-    // private.profiles_sensitive
-    await sb(`${SUPABASE_URL}/rest/v1/profiles_sensitive`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        apikey: SUPABASE_SERVICE_KEY,
-        Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
-        Prefer: "return=representation",
-        "Content-Profile": "private"
-      },
-      body: JSON.stringify({
-        id: userId,
-        role: "user",
-        allowed_user_ids: [deviceId]
-      })
-    });
+    // 3. PATCH private.profiles_sensitive row created by trigger
+    await sb(
+      `${SUPABASE_URL}/rest/v1/profiles_sensitive?id=eq.${userId}`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: SUPABASE_SERVICE_KEY,
+          Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
+          "Content-Profile": "private",
+          Prefer: "return=minimal"
+        },
+        body: JSON.stringify({
+          role: "user",
+          allowed_user_ids: [deviceId]
+        })
+      }
+    );
 
     return res.json({
       ok: true,
@@ -938,7 +942,7 @@ app.post("/__auth/signup", async (req, res) => {
   }
 });
 
-// LOGIN — check role + allowed_user_ids
+// LOGIN — check role + allowed_user_ids (null = allow all devices)
 app.post("/__auth/login", async (req, res) => {
   try {
     const { username, password } = req.body || {};
@@ -948,6 +952,7 @@ app.post("/__auth/login", async (req, res) => {
     const email = `${username}@vexacloud.dev`;
     const deviceId = String(assignUserID(req, res));
 
+    // 1. Login via Supabase Auth
     const { status: lStatus, data: lData } = await sb(
       `${SUPABASE_URL}/auth/v1/token?grant_type=password`,
       {
@@ -974,13 +979,18 @@ app.post("/__auth/login", async (req, res) => {
     const userId = lData.user.id;
     const accessToken = lData.access_token;
 
+    // 2. Fetch role + allowed_user_ids from private table
     const { role, allowed_user_ids } = await fetchRoleAndAllowed(userId);
 
-    if (role === "user") {
+    // role is stored in private table; only admin/superadmin allowed
+    if (role !== "admin" && role !== "superadmin") {
       return res.status(403).json({ error: "Your account is not approved yet." });
     }
 
+    // 3. Device approval
     let deviceAllowed = true;
+
+    // If allowed_user_ids is null → allow all devices
     if (allowed_user_ids !== null) {
       if (Array.isArray(allowed_user_ids)) {
         deviceAllowed = allowed_user_ids.map(String).includes(deviceId);
@@ -995,6 +1005,7 @@ app.post("/__auth/login", async (req, res) => {
       });
     }
 
+    // 4. Create session
     const token = crypto.randomUUID();
     sessions.set(token, {
       userUUID: userId,
@@ -1020,7 +1031,7 @@ app.post("/__auth/login", async (req, res) => {
   }
 });
 
-// CHANGE DEVICE — directly update allowed_user_ids
+// CHANGE DEVICE — update allowed_user_ids in private table
 app.post("/__auth/change-device", async (req, res) => {
   try {
     const { username } = req.body || {};
@@ -1029,6 +1040,7 @@ app.post("/__auth/change-device", async (req, res) => {
 
     const deviceId = String(assignUserID(req, res));
 
+    // 1. Lookup userId from public.profiles
     const { status: pStatus, data: pData } = await sb(
       `${SUPABASE_URL}/rest/v1/profiles?username=eq.${encodeURIComponent(
         username
@@ -1046,9 +1058,10 @@ app.post("/__auth/change-device", async (req, res) => {
 
     const userId = pData[0].id;
 
+    // 2. Fetch existing role + allowed_user_ids
     const { role, allowed_user_ids } = await fetchRoleAndAllowed(userId);
 
-    if (role === "user") {
+    if (role !== "admin" && role !== "superadmin") {
       return res.status(403).json({
         error: "Your account is not approved yet."
       });
@@ -1056,6 +1069,7 @@ app.post("/__auth/change-device", async (req, res) => {
 
     let newAllowed;
     if (allowed_user_ids === null) {
+      // null → previously “all devices”; now we explicitly add this one
       newAllowed = [deviceId];
     } else if (Array.isArray(allowed_user_ids)) {
       const set = new Set(allowed_user_ids.map(String));
@@ -1065,6 +1079,7 @@ app.post("/__auth/change-device", async (req, res) => {
       newAllowed = [deviceId];
     }
 
+    // 3. Update private table
     const { status: uStatus } = await sb(
       `${SUPABASE_URL}/rest/v1/profiles_sensitive?id=eq.${userId}`,
       {
