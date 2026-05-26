@@ -1,4 +1,4 @@
-// server.js — Full, trigger‑aware, RLS‑compatible version
+// server.js — VexaCloud, private.profiles_sensitive for role + allowed_user_ids
 import express from "express";
 import cookieParser from "cookie-parser";
 import path from "path";
@@ -169,30 +169,34 @@ async function sb(url, options) {
   return { status: res.status, data };
 }
 
-// Read role + allowed_user_ids from private.profiles_sensitive using service key
+// READ role + allowed_user_ids + username from private.profiles_sensitive
+// REST path: /rest/v1/private_profiles_sensitive
 async function fetchRoleAndAllowed(userId) {
   try {
     const { status, data } = await sb(
-      `${SUPABASE_URL}/rest/v1/profiles_sensitive?id=eq.${userId}&select=id,role,allowed_user_ids`,
+      `${SUPABASE_URL}/rest/v1/private_profiles_sensitive?id=eq.${userId}&select=id,role,allowed_user_ids,username`,
       {
         headers: {
           apikey: SUPABASE_SERVICE_KEY,
-          Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
-          "Accept-Profile": "private"
+          Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`
         }
       }
     );
+
     if (status !== 200 || !Array.isArray(data) || !data[0]) {
-      return { role: "user", allowed_user_ids: null };
+      console.error("private_profiles_sensitive fetch empty/failed:", status, data);
+      return { role: "user", allowed_user_ids: null, username: null };
     }
+
     const row = data[0];
     return {
       role: row.role || "user",
-      allowed_user_ids: row.allowed_user_ids ?? null
+      allowed_user_ids: row.allowed_user_ids ?? null,
+      username: row.username ?? null
     };
   } catch (e) {
     console.error("ROLE/ALLOWED FETCH ERROR:", e);
-    return { role: "user", allowed_user_ids: null };
+    return { role: "user", allowed_user_ids: null, username: null };
   }
 }
 
@@ -862,7 +866,8 @@ function changePasswordPage() {
 // AUTH ROUTES (NO CUSTOM TRIGGERS)
 // ------------------------------
 
-// SIGNUP — Auth creates user; trigger creates private row; we PATCH that row
+// SIGNUP — Auth creates user; DB trigger inserts row into private.profiles_sensitive;
+// we PATCH that row with username, role, allowed_user_ids.
 app.post("/__auth/signup", async (req, res) => {
   try {
     const { username, password } = req.body || {};
@@ -898,7 +903,7 @@ app.post("/__auth/signup", async (req, res) => {
 
     const userId = sData.user.id;
 
-    // 2. Insert into public.profiles
+    // 2. Insert into public.profiles (basic public info)
     await sb(`${SUPABASE_URL}/rest/v1/profiles`, {
       method: "POST",
       headers: {
@@ -915,17 +920,17 @@ app.post("/__auth/signup", async (req, res) => {
 
     // 3. PATCH private.profiles_sensitive row created by trigger
     await sb(
-      `${SUPABASE_URL}/rest/v1/profiles_sensitive?id=eq.${userId}`,
+      `${SUPABASE_URL}/rest/v1/private_profiles_sensitive?id=eq.${userId}`,
       {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
           apikey: SUPABASE_SERVICE_KEY,
           Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
-          "Content-Profile": "private",
           Prefer: "return=minimal"
         },
         body: JSON.stringify({
+          username,
           role: "user",
           allowed_user_ids: [deviceId]
         })
@@ -982,7 +987,7 @@ app.post("/__auth/login", async (req, res) => {
     // 2. Fetch role + allowed_user_ids from private table
     const { role, allowed_user_ids } = await fetchRoleAndAllowed(userId);
 
-    // role is stored in private table; only admin/superadmin allowed
+    // Only admin/superadmin allowed
     if (role !== "admin" && role !== "superadmin") {
       return res.status(403).json({ error: "Your account is not approved yet." });
     }
@@ -1040,7 +1045,7 @@ app.post("/__auth/change-device", async (req, res) => {
 
     const deviceId = String(assignUserID(req, res));
 
-    // 1. Lookup userId from public.profiles
+    // 1. Lookup userId from public.profiles by username
     const { status: pStatus, data: pData } = await sb(
       `${SUPABASE_URL}/rest/v1/profiles?username=eq.${encodeURIComponent(
         username
@@ -1058,7 +1063,7 @@ app.post("/__auth/change-device", async (req, res) => {
 
     const userId = pData[0].id;
 
-    // 2. Fetch existing role + allowed_user_ids
+    // 2. Fetch existing role + allowed_user_ids from private
     const { role, allowed_user_ids } = await fetchRoleAndAllowed(userId);
 
     if (role !== "admin" && role !== "superadmin") {
@@ -1069,7 +1074,7 @@ app.post("/__auth/change-device", async (req, res) => {
 
     let newAllowed;
     if (allowed_user_ids === null) {
-      // null → previously “all devices”; now we explicitly add this one
+      // null → previously “all devices”; now explicitly add this one
       newAllowed = [deviceId];
     } else if (Array.isArray(allowed_user_ids)) {
       const set = new Set(allowed_user_ids.map(String));
@@ -1081,14 +1086,13 @@ app.post("/__auth/change-device", async (req, res) => {
 
     // 3. Update private table
     const { status: uStatus } = await sb(
-      `${SUPABASE_URL}/rest/v1/profiles_sensitive?id=eq.${userId}`,
+      `${SUPABASE_URL}/rest/v1/private_profiles_sensitive?id=eq.${userId}`,
       {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
           apikey: SUPABASE_SERVICE_KEY,
           Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
-          "Content-Profile": "private",
           Prefer: "return=minimal"
         },
         body: JSON.stringify({ allowed_user_ids: newAllowed })
@@ -1210,7 +1214,7 @@ app.get("/banned/:uid.html", async (req, res) => {
 });
 
 // ------------------------------
-// ADMIN GUARD
+// ADMIN GUARD (role from private)
 // ------------------------------
 app.use("/admin", async (req, res, next) => {
   const session = getSession(req, res);
