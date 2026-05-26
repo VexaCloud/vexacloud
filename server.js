@@ -1,4 +1,3 @@
-// server.js — VexaCloud, private.profiles_sensitive for role + allowed_user_ids
 import express from "express";
 import cookieParser from "cookie-parser";
 import path from "path";
@@ -9,7 +8,6 @@ import https from "https";
 import http from "http";
 import zlib from "zlib";
 import dotenv from "dotenv";
-import fetch from "node-fetch";
 
 dotenv.config();
 
@@ -26,9 +24,6 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const STATIC_ROOT = path.resolve(__dirname);
 
-// ------------------------------
-// SESSION MANAGEMENT
-// ------------------------------
 const sessions = new Map();
 const SESSION_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -44,23 +39,17 @@ setInterval(() => {
 function getSession(req, res) {
   const token = req.cookies.session;
   if (!token) return null;
-
   const session = sessions.get(token);
   if (!session) return null;
-
   if (Date.now() - session.lastActive > SESSION_TIMEOUT_MS) {
     sessions.delete(token);
     res.clearCookie("session", { path: "/" });
     return null;
   }
-
   session.lastActive = Date.now();
   return session;
 }
 
-// ------------------------------
-// MIME + STATIC HELPERS
-// ------------------------------
 const MIME = {
   html: "text/html; charset=UTF-8",
   htm: "text/html; charset=UTF-8",
@@ -99,20 +88,9 @@ function getMime(p) {
 }
 
 const FORBIDDEN = new Set([
-  "server.js",
-  ".env",
-  "package.json",
-  "package-lock.json",
-  "yarn.lock",
-  "tsconfig.json",
-  "readme.md",
-  "dockerfile",
-  ".dockerignore",
-  ".git",
-  "node_modules",
-  ".npmrc",
-  ".yarnrc",
-  "storage"
+  "server.js", ".env", "package.json", "package-lock.json", "yarn.lock",
+  "tsconfig.json", "readme.md", "dockerfile", ".dockerignore", ".git",
+  "node_modules", ".npmrc", ".yarnrc", "storage"
 ]);
 
 function isForbidden(assetPath) {
@@ -123,53 +101,63 @@ function isForbidden(assetPath) {
   return parts.some((p) => FORBIDDEN.has(p));
 }
 
-// ------------------------------
-// USER ID + BANNED
-// ------------------------------
 function assignUserID(req, res) {
   let uid = req.cookies.userID;
   if (!uid) {
     uid = String(100000 + Math.floor(Math.random() * 900000));
-    res.cookie("userID", uid, {
-      maxAge: 31536000,
-      path: "/",
-      sameSite: "lax"
-    });
+    res.cookie("userID", uid, { maxAge: 31536000, path: "/", sameSite: "lax" });
   }
   return uid;
 }
 
 async function checkBan(uid) {
   try {
-    return await fs.readFile(
-      path.join(STATIC_ROOT, `banned/${uid}.html`),
-      "utf-8"
-    );
+    return await fs.readFile(path.join(STATIC_ROOT, `banned/${uid}.html`), "utf-8");
   } catch {
     return null;
   }
 }
 
 function forbiddenPage() {
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>403</title></head><body style="font-family:sans-serif;text-align:center;padding:80px"><h1 style="font-size:80px;color:#d93025">403</h1><p>Access Denied</p><a href="/">Return to Homepage</a></body></html>`;
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>403 - Access Denied</title>
+  <link rel="icon" href="https://vexacloud-assets.github.io/images/favicon.png">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+    body { margin:0; padding:0; font-family:'Inter',sans-serif; background:linear-gradient(135deg,#0b1020 0%,#1a2338 100%); color:#f5f5f5; height:100vh; display:flex; align-items:center; justify-content:center; }
+    .container { text-align:center; padding:40px; max-width:500px; }
+    .error-code { font-size:140px; font-weight:700; background:linear-gradient(90deg,#ff4757,#ff6b6b); -webkit-background-clip:text; -webkit-text-fill-color:transparent; margin:0; line-height:1; }
+    h1 { font-size:32px; margin:20px 0 10px; color:#ff6b6b; }
+    p { font-size:18px; color:#a0a0a0; margin-bottom:30px; }
+    .btn { display:inline-block; padding:14px 32px; background:#4f8cff; color:white; text-decoration:none; border-radius:8px; font-weight:600; transition:all 0.3s; box-shadow:0 4px 15px rgba(79,140,255,0.3); }
+    .btn:hover { background:#3a6fd1; transform:translateY(-3px); box-shadow:0 8px 25px rgba(79,140,255,0.4); }
+    .lock { font-size:80px; margin-bottom:20px; opacity:0.8; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="lock">🔒</div>
+    <div class="error-code">403</div>
+    <h1>Access Denied</h1>
+    <p>You don't have permission to access this resource.</p>
+    <a href="/" class="btn">Return to Homepage</a>
+  </div>
+</body>
+</html>`;
 }
 
-// ------------------------------
-// SUPABASE HELPERS
-// ------------------------------
 async function sb(url, options) {
   const res = await fetch(url, options);
   const text = await res.text();
   let data;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    data = text;
-  }
+  try { data = JSON.parse(text); } catch { data = text; }
   return { status: res.status, data };
 }
 
-// Service-role GET headers for private schema
 function privateReadHeaders() {
   return {
     apikey: SUPABASE_SERVICE_KEY,
@@ -178,8 +166,7 @@ function privateReadHeaders() {
   };
 }
 
-// Service-role write headers for private schema
-function privateWriteHeaders(prefer = "return=minimal") {
+function privateWriteHeaders(prefer = "return=representation") {
   return {
     "Content-Type": "application/json",
     apikey: SUPABASE_SERVICE_KEY,
@@ -189,67 +176,38 @@ function privateWriteHeaders(prefer = "return=minimal") {
   };
 }
 
-// READ role + allowed_user_ids + username from private.profiles_sensitive
 async function fetchRoleAndAllowed(userId) {
   try {
-    const { status, data } = await sb(
-      `${SUPABASE_URL}/rest/v1/profiles_sensitive?id=eq.${userId}&select=id,role,allowed_user_ids,username`,
-      { headers: privateReadHeaders() }
-    );
-
+    const { status, data } = await sb(`${SUPABASE_URL}/rest/v1/profiles_sensitive?id=eq.${userId}&select=id,role,allowed_user_ids,username`, { headers: privateReadHeaders() });
     if (status !== 200 || !Array.isArray(data) || !data[0]) {
-      console.error("profiles_sensitive fetch empty/failed:", status, data);
       return { role: "user", allowed_user_ids: null, username: null };
     }
-
     const row = data[0];
-    return {
-      role: row.role || "user",
-      allowed_user_ids: row.allowed_user_ids ?? null,
-      username: row.username ?? null
-    };
+    return { role: row.role || "user", allowed_user_ids: row.allowed_user_ids ?? null, username: row.username ?? null };
   } catch (e) {
-    console.error("ROLE/ALLOWED FETCH ERROR:", e);
+    console.error("ROLE FETCH ERROR:", e);
     return { role: "user", allowed_user_ids: null, username: null };
   }
 }
 
-// ------------------------------
-// PROXY CORE
-// ------------------------------
 function cleanProxyLeakage(urlStr, proxyOrigin) {
   if (!urlStr || typeof urlStr !== "string") return urlStr;
   try {
     const u = new URL(urlStr);
     let changed = false;
-    const critical = [
-      "returnUrl",
-      "ru",
-      "redirect_uri",
-      "redirectUrl",
-      "return_url",
-      "callback",
-      "next",
-      "redir"
-    ];
+    const critical = ["returnUrl","ru","redirect_uri","redirectUrl","return_url","callback","next","redir"];
     u.searchParams.forEach((val, key) => {
       let value = val;
-      try {
-        value = decodeURIComponent(val);
-      } catch {}
+      try { value = decodeURIComponent(val); } catch {}
       if (critical.some((c) => key.toLowerCase().includes(c))) {
         while (value.includes("/proxy/")) {
           const idx = value.lastIndexOf("/proxy/");
           const after = value.slice(idx + 7);
           try {
-            const clean = new URL(
-              after.startsWith("http") ? after : "https://" + after
-            );
+            const clean = new URL(after.startsWith("http") ? after : "https://" + after);
             value = clean.href;
             changed = true;
-          } catch {
-            break;
-          }
+          } catch { break; }
         }
         u.searchParams.set(key, value);
       } else if (value.includes("/proxy/")) {
@@ -257,9 +215,7 @@ function cleanProxyLeakage(urlStr, proxyOrigin) {
         if (idx !== -1) {
           const after = value.slice(idx + 7);
           try {
-            const clean = new URL(
-              after.startsWith("http") ? after : "https://" + after
-            );
+            const clean = new URL(after.startsWith("http") ? after : "https://" + after);
             u.searchParams.set(key, clean.href);
             changed = true;
           } catch {}
@@ -271,9 +227,7 @@ function cleanProxyLeakage(urlStr, proxyOrigin) {
       if (parts.length > 1) {
         try {
           const last = parts[parts.length - 1];
-          const clean = new URL(
-            last.startsWith("http") ? last : "https://" + last
-          );
+          const clean = new URL(last.startsWith("http") ? last : "https://" + last);
           u.pathname = clean.pathname;
           u.search = clean.search;
           u.hash = clean.hash;
@@ -319,17 +273,7 @@ var RL=window.location;
 var MYORIGIN=RL.origin;
 if("serviceWorker"in navigator) navigator.serviceWorker.register("/proxy-sw.js",{scope:"/"}).catch(()=>{});
 function skip(s){if(!s||s==="")return true;var p=s.startsWith.bind(s);return p(PFX)||p("data:")||p("blob:")||p("javascript:")||p("mailto:")||p("tel:")||p("#");}
-function toProxy(u){
-  if(!u)return u; var s=""+u; if(skip(s))return s;
-  if(s.startsWith(MYORIGIN+PFX))return s.slice(MYORIGIN.length);
-  if(s.startsWith(MYORIGIN+"/"))s=s.slice(MYORIGIN.length);
-  try{
-    var abs=(s.startsWith("http"))?s:(s.startsWith("//")?"https:"+s:new URL(s,TH).href);
-    var parsed=new URL(abs);
-    if(parsed.protocol!=="http:"&&parsed.protocol!=="https:")return s;
-    return PFX+abs;
-  }catch(e){return s;}
-}
+function toProxy(u){if(!u)return u; var s=""+u; if(skip(s))return s;if(s.startsWith(MYORIGIN+PFX))return s.slice(MYORIGIN.length);if(s.startsWith(MYORIGIN+"/"))s=s.slice(MYORIGIN.length);try{var abs=(s.startsWith("http"))?s:(s.startsWith("//")?"https:"+s:new URL(s,TH).href);var parsed=new URL(abs);if(parsed.protocol!=="http:"&&parsed.protocol!=="https:")return s;return PFX+abs;}catch(e){return s;}}
 function navTo(u,replace){var p=toProxy(u);var abs=p.startsWith("http")?p:MYORIGIN+p;try{replace?RL.replace(abs):RL.assign(abs);}catch(e){}}
 var _parsed;try{_parsed=new URL(TH);}catch(e){_parsed={href:TH,origin:TO,protocol:"https:",host:"",hostname:"",port:"",pathname:"/",search:"",hash:""}};
 var _loc={get href(){return TH;},get origin(){return TO;},get protocol(){return _parsed.protocol;},get host(){return _parsed.host;},get hostname(){return _parsed.hostname;},get port(){return _parsed.port;},get pathname(){return _parsed.pathname;},get search(){return _parsed.search;},get hash(){return _parsed.hash;},assign(u){navTo(u,false);},replace(u){navTo(u,true);},reload(){RL.reload();},toString(){return TH;}};
@@ -349,18 +293,10 @@ new MutationObserver(m=>m.forEach(mut=>{if(mut.addedNodes)mut.addedNodes.forEach
 
 function resolveAndProxy(rawUrl, base) {
   const s = (rawUrl || "").trim();
-  if (
-    !s ||
-    s.startsWith("/proxy/") ||
-    s.startsWith("data:") ||
-    s.startsWith("blob:") ||
-    s.startsWith("javascript:")
-  )
-    return rawUrl;
+  if (!s || s.startsWith("/proxy/") || s.startsWith("data:") || s.startsWith("blob:") || s.startsWith("javascript:")) return rawUrl;
   try {
     const resolved = new URL(s, base);
-    if (resolved.protocol !== "http:" && resolved.protocol !== "https:")
-      return rawUrl;
+    if (resolved.protocol !== "http:" && resolved.protocol !== "https:") return rawUrl;
     return "/proxy/" + resolved.href;
   } catch {
     return rawUrl;
@@ -368,94 +304,41 @@ function resolveAndProxy(rawUrl, base) {
 }
 
 function rewriteCSS(css, base) {
-  return css.replace(
-    /url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi,
-    (_, q, u) => `url(${q}${resolveAndProxy(u, base)}${q})`
-  );
+  return css.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi, (_, q, u) => `url(${q}${resolveAndProxy(u, base)}${q})`);
 }
 
 function rewriteHTML(html, targetHref, proxyOrigin) {
   const base = new URL(targetHref);
-  html = html.replace(
-    /<meta\b[^>]*?http-equiv\s*=\s*['"]?(?:content-security-policy|x-frame-options|x-content-type-options|referrer-policy|cross-origin[^'"]*?)['"]?[^>]*?\/?>/gi,
-    ""
-  );
+  html = html.replace(/<meta\b[^>]*?http-equiv\s*=\s*['"]?(?:content-security-policy|x-frame-options|x-content-type-options|referrer-policy|cross-origin[^'"]*?)['"]?[^>]*?\/?>/gi, "");
   html = html.replace(/<base\b[^>]*?\/?>/gi, "");
-  html = html.replace(
-    /((?:src|href|action|data|poster|formaction|data-src|data-original|data-lazy)\s*=\s*)(['"])([^'"\s>][^'"\s>]*)\2/gi,
-    (_, eq, q, url) => `${eq}${q}${resolveAndProxy(url, base)}${q}`
-  );
-  html = html.replace(
-    /(\ssrcset\s*=\s*)(['"])([^'"]+)\2/gi,
-    (_, eq, q, srcset) => {
-      const rw = srcset
-        .split(",")
-        .map((p) => {
-          const parts = p.trim().split(/\s+/);
-          const u = parts[0];
-          const rest = parts.slice(1);
-          return [resolveAndProxy(u, base), ...rest].join(" ");
-        })
-        .join(", ");
-      return `${eq}${q}${rw}${q}`;
-    }
-  );
-  html = html.replace(
-    /(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi,
-    (_, o, css, c) => `${o}${rewriteCSS(css, base.href)}${c}`
-  );
+  html = html.replace(/((?:src|href|action|data|poster|formaction|data-src|data-original|data-lazy)\s*=\s*)(['"])([^'"\s>][^'"\s>]*)\2/gi, (_, eq, q, url) => `${eq}${q}${resolveAndProxy(url, base)}${q}`);
+  html = html.replace(/(\ssrcset\s*=\s*)(['"])([^'"]+)\2/gi, (_, eq, q, srcset) => {
+    const rw = srcset.split(",").map((p) => {
+      const parts = p.trim().split(/\s+/);
+      const u = parts[0];
+      const rest = parts.slice(1);
+      return [resolveAndProxy(u, base), ...rest].join(" ");
+    }).join(", ");
+    return `${eq}${q}${rw}${q}`;
+  });
+  html = html.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (_, o, css, c) => `${o}${rewriteCSS(css, base.href)}${c}`);
   const shim = buildShim(base.origin, targetHref);
   const baseTag = `<base href="/proxy/${base.origin}/">`;
   const injection = shim + "\n" + baseTag;
-  if (/<head\b/i.test(html))
-    return html.replace(/(<head\b[^>]*>)/i, `$1\n${injection}`);
-  if (/<html\b/i.test(html))
-    return html.replace(
-      /(<html\b[^>]*>)/i,
-      `$1\n<head>\n${injection}\n</head>`
-    );
+  if (/<head\b/i.test(html)) return html.replace(/(<head\b[^>]*>)/i, `$1\n${injection}`);
+  if (/<html\b/i.test(html)) return html.replace(/(<html\b[^>]*>)/i, `$1\n<head>\n${injection}\n</head>`);
   return injection + "\n" + html;
 }
 
-const HOP_BY_HOP = new Set([
-  "connection",
-  "keep-alive",
-  "proxy-authenticate",
-  "proxy-authorization",
-  "te",
-  "trailers",
-  "transfer-encoding",
-  "upgrade",
-  "content-encoding",
-  "content-length"
-]);
-const STRIP_RES = new Set([
-  "content-security-policy",
-  "content-security-policy-report-only",
-  "x-frame-options",
-  "strict-transport-security",
-  "x-content-type-options",
-  "permissions-policy",
-  "cross-origin-opener-policy",
-  "cross-origin-embedder-policy",
-  "cross-origin-resource-policy",
-  "expect-ct",
-  "referrer-policy"
-]);
+const HOP_BY_HOP = new Set(["connection","keep-alive","proxy-authenticate","proxy-authorization","te","trailers","transfer-encoding","upgrade","content-encoding","content-length"]);
+const STRIP_RES = new Set(["content-security-policy","content-security-policy-report-only","x-frame-options","strict-transport-security","x-content-type-options","permissions-policy","cross-origin-opener-policy","cross-origin-embedder-policy","cross-origin-resource-policy","expect-ct","referrer-policy"]);
 
 function buildReqHeaders(incoming, targetHost, targetOrigin) {
   const out = {};
   for (const [k, v] of Object.entries(incoming)) {
     const l = k.toLowerCase();
-    if (
-      HOP_BY_HOP.has(l) ||
-      ["host", "x-forwarded-for", "x-forwarded-host", "via", "forwarded"].includes(l)
-    )
-      continue;
-    if (l === "origin") {
-      out.origin = targetOrigin;
-      continue;
-    }
+    if (HOP_BY_HOP.has(l) || ["host","x-forwarded-for","x-forwarded-host","via","forwarded"].includes(l)) continue;
+    if (l === "origin") { out.origin = targetOrigin; continue; }
     if (l === "referer") {
       try {
         const sv = String(v);
@@ -467,8 +350,7 @@ function buildReqHeaders(incoming, targetHost, targetOrigin) {
     out[k] = v;
   }
   out.host = targetHost;
-  out["user-agent"] =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
+  out["user-agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
   out["accept-language"] = "en-US,en;q=0.9";
   return out;
 }
@@ -480,15 +362,7 @@ function buildResHeaders(incoming, targetOrigin, proxyOrigin) {
     if (HOP_BY_HOP.has(l) || STRIP_RES.has(l)) continue;
     if (l === "set-cookie") {
       const arr = Array.isArray(v) ? v : [v];
-      out["set-cookie"] = arr.map((c) =>
-        c
-          .replace(/;\s*domain=[^;]+/gi, "")
-          .replace(/;\s*samesite=[^;]+/gi, "; SameSite=Lax")
-          .replace(
-            /;\s*path=([^;]*)/gi,
-            (_, p) => `; Path=/proxy/${targetOrigin}${p === "/" ? "" : p}`
-          )
-      );
+      out["set-cookie"] = arr.map((c) => c.replace(/;\s*domain=[^;]+/gi, "").replace(/;\s*samesite=[^;]+/gi, "; SameSite=Lax").replace(/;\s*path=([^;]*)/gi, (_, p) => `; Path=/proxy/${targetOrigin}${p === "/" ? "" : p}`));
       continue;
     }
     if (l === "location") {
@@ -505,8 +379,7 @@ function buildResHeaders(incoming, targetOrigin, proxyOrigin) {
   }
   out["access-control-allow-origin"] = "*";
   out["access-control-allow-credentials"] = "true";
-  out["access-control-allow-methods"] =
-    "GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD";
+  out["access-control-allow-methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD";
   out["access-control-allow-headers"] = "*";
   return out;
 }
@@ -528,7 +401,6 @@ async function decompress(pres) {
 async function proxyRequest(req, res, targetHref) {
   const proxyOrigin = `https://${req.headers.host || "localhost"}`;
   targetHref = cleanProxyLeakage(targetHref, proxyOrigin);
-
   try {
     const reqUrl = new URL(req.url, proxyOrigin);
     let changed = false;
@@ -541,39 +413,24 @@ async function proxyRequest(req, res, targetHref) {
     });
     if (changed) targetHref = targetHref.split("?")[0] + reqUrl.search;
   } catch {}
-
   let targetUrl;
   try {
     targetUrl = new URL(targetHref);
   } catch {
     return res.status(400).send("Bad target URL");
   }
-
-  if (targetUrl.protocol !== "http:" && targetUrl.protocol !== "https:")
-    return res.status(400).send("Forbidden protocol");
-
+  if (targetUrl.protocol !== "http:" && targetUrl.protocol !== "https:") return res.status(400).send("Forbidden protocol");
   const proto = targetUrl.protocol === "https:" ? https : http;
-  const reqHeaders = buildReqHeaders(
-    req.headers,
-    targetUrl.host,
-    targetUrl.origin
-  );
-
+  const reqHeaders = buildReqHeaders(req.headers, targetUrl.host, targetUrl.origin);
   const bodyChunks = [];
   req.on("data", (c) => bodyChunks.push(c));
   await new Promise((r) => req.on("end", r));
   const body = bodyChunks.length ? Buffer.concat(bodyChunks) : null;
   if (body) reqHeaders["content-length"] = String(body.length);
-
   if (req.method === "OPTIONS") {
-    res.writeHead(204, {
-      "access-control-allow-origin": "*",
-      "access-control-allow-methods": "*",
-      "access-control-allow-headers": "*"
-    });
+    res.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-methods": "*", "access-control-allow-headers": "*" });
     return res.end();
   }
-
   return new Promise((resolve) => {
     const opts = {
       hostname: targetUrl.hostname,
@@ -584,36 +441,19 @@ async function proxyRequest(req, res, targetHref) {
       timeout: 30000,
       rejectUnauthorized: false
     };
-
     const preq = proto.request(opts, async (pres) => {
       const status = pres.statusCode;
-      const resHeaders = buildResHeaders(
-        pres.headers,
-        targetUrl.origin,
-        proxyOrigin
-      );
-
-      if (
-        [301, 302, 303, 307, 308].includes(status) &&
-        pres.headers.location
-      ) {
+      const resHeaders = buildResHeaders(pres.headers, targetUrl.origin, proxyOrigin);
+      if ([301, 302, 303, 307, 308].includes(status) && pres.headers.location) {
         res.writeHead(status, resHeaders);
         res.end();
         pres.resume();
         return resolve();
       }
-
       const ct = (pres.headers["content-type"] || "").toLowerCase();
       const isHTML = ct.includes("text/html");
       const isCSS = ct.includes("text/css");
-      const isText =
-        isHTML ||
-        isCSS ||
-        ct.includes("javascript") ||
-        ct.includes("json") ||
-        ct.includes("xml") ||
-        ct.includes("svg");
-
+      const isText = isHTML || isCSS || ct.includes("javascript") || ct.includes("json") || ct.includes("xml") || ct.includes("svg");
       if (isText) {
         const buf = await decompress(pres);
         let text = buf.toString("utf-8");
@@ -629,403 +469,86 @@ async function proxyRequest(req, res, targetHref) {
       }
       resolve();
     });
-
-    preq.on("error", () => {
-      if (!res.headersSent) res.status(502).send("Proxy error");
-      resolve();
-    });
-    preq.on("timeout", () => {
-      preq.destroy();
-      if (!res.headersSent) res.status(504).send("Gateway timeout");
-      resolve();
-    });
+    preq.on("error", () => { if (!res.headersSent) res.status(502).send("Proxy error"); resolve(); });
+    preq.on("timeout", () => { preq.destroy(); if (!res.headersSent) res.status(504).send("Gateway timeout"); resolve(); });
     if (body) preq.write(body);
     preq.end();
   });
 }
 
-// ------------------------------
-// HTML PAGES
-// ------------------------------
 function loginPage() {
-  return `<!DOCTYPE html>
-<html><head>
-  <title>VexaCloud | Login</title>
-  <link rel="icon" href="https://vexacloud-assets.github.io/images/favicon.png">
-  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <script>(function(){
-    function sc(n,v,d){var e=new Date();e.setTime(e.getTime()+d*864e5);document.cookie=n+'='+v+'; expires='+e.toUTCString()+'; path=/; SameSite=Lax';}
-    function gc(n){var m=document.cookie.match(new RegExp('(^| )'+n+'=([^;]+)'));return m?m[2]:null;}
-    var uid=gc('userID');
-    if(!uid){uid=String(100000+Math.floor(Math.random()*900000));sc('userID',uid,365);}
-    var desired='/'+uid+'/';
-    fetch('/banned/'+uid+'.html',{method:'HEAD',cache:'no-store',redirect:'manual'})
-      .then(function(r){if(r.ok&&r.type==='basic'&&!r.redirected)window.location.replace('/banned/'+uid+'.html');
-        else if(window.location.pathname!==desired)history.replaceState(null,'',desired);})
-      .catch(function(){if(window.location.pathname!==desired)history.replaceState(null,'',desired);});
-  })();<\/script>
-  <style>
-    *{box-sizing:border-box;margin:0;padding:0}
-    #ov{position:fixed;inset:0;background:#0b1020;z-index:2147483647;display:flex;justify-content:center;align-items:center;font-family:Arial,sans-serif;color:#f5f5f5;overflow:auto}
-    #ld{display:flex;flex-direction:column;align-items:center;gap:20px}
-    .lt{font-size:24px;font-weight:700;color:#4f8cff;letter-spacing:2px;text-transform:uppercase}
-    .sp{width:44px;height:44px;border:4px solid #1e2a45;border-top-color:#4f8cff;border-radius:50%;animation:spin .8s linear infinite}
-    .ls{font-size:14px;color:#556;letter-spacing:1px}
-    #bx{display:none;width:100%}
-    .co{background:#151a2b;padding:24px;border-radius:8px;width:100%;max-width:420px;box-shadow:0 0 20px rgba(0,0,0,.4);margin:20px auto}
-    h1{text-align:center;margin-bottom:16px;font-size:20px}
-    .tabs{display:flex;margin-bottom:16px;border-bottom:1px solid #333}
-    .tab{flex:1;text-align:center;padding:8px 0;cursor:pointer;border-bottom:2px solid transparent;color:#aaa;user-select:none}
-    .tab.active{border-bottom-color:#4f8cff;color:#fff;font-weight:700}
-    .tc{display:none}.tc.active{display:block}
-    label{display:block;margin:10px 0 4px;font-size:14px}
-    input{width:100%;padding:8px;border-radius:4px;border:1px solid #333;background:#0f1422;color:#f5f5f5;font-size:14px}
-    button{margin-top:16px;width:100%;padding:10px;border:none;border-radius:4px;background:#4f8cff;color:#fff;font-size:15px;cursor:pointer}
-    button:hover{background:#3a6fd1}
-    .msg{margin-top:10px;font-size:14px;min-height:18px}
-    .err{color:#ff6b6b}.ok{color:#4cd964}
-    .aux-actions{margin-top:16px;display:flex;flex-direction:column;gap:8px}
-    .aux-actions a{display:block;text-align:center;padding:8px 10px;border-radius:4px;font-size:14px;text-decoration:none}
-    .aux-primary{background:#222a3f;color:#fff;border:1px solid #3a6fd1}
-    .aux-primary:hover{background:#1b2235}
-    .aux-secondary{background:transparent;color:#9aa0b5;border:1px solid #444}
-    .aux-secondary:hover{background:#111522}
-    @keyframes spin{to{transform:rotate(360deg)}}
-  </style>
-</head><body>
-<div id="ov">
-  <div id="ld"><div class="lt">VexaCloud</div><div class="sp"></div><div class="ls">Loading secure session…</div></div>
-  <div id="bx"><div class="co">
-    <h1>VexaCloud Login</h1>
-    <div class="tabs">
-      <div class="tab" data-tab="su">Create Account</div>
-      <div class="tab active" data-tab="li">Sign In</div>
-    </div>
-    <div id="su" class="tc">
-      <label>Username</label><input type="text" id="su-u" autocomplete="username">
-      <label>Password</label><input type="password" id="su-p" autocomplete="new-password">
-      <button id="su-b">Create Account</button><div id="su-m" class="msg"></div>
-    </div>
-    <div id="li" class="tc active">
-      <label>Username</label><input type="text" id="li-u" autocomplete="username">
-      <label>Password</label><input type="password" id="li-p" autocomplete="current-password">
-      <button id="li-b">Sign In</button><div id="li-m" class="msg"></div>
-      <div class="aux-actions">
-        <a class="aux-primary" href="/auth/change-device">Request Device Change</a>
-        <a class="aux-secondary" href="/auth/change-password">Change Password</a>
-      </div>
-    </div>
-  </div></div>
-</div>
-<script>
-  document.querySelectorAll('.tab').forEach(function(t){t.addEventListener('click',function(){
-    document.querySelectorAll('.tab,.tc').forEach(function(e){e.classList.remove('active');});
-    t.classList.add('active');document.getElementById(t.dataset.tab).classList.add('active');
-  });});
-  async function post(url,body,m){
-    m.textContent='';m.className='msg';
-    try{
-      var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-      var d=await r.json();
-      if(!r.ok){m.textContent=d.error||'Request failed.';m.className='msg err';return null;}
-      return d;
-    }catch(e){
-      m.textContent='Network error. Please try again.';m.className='msg err';return null;
-    }
-  }
-  document.getElementById('su-b').onclick=async function(){
-    var m=document.getElementById('su-m');
-    var u=document.getElementById('su-u').value.trim();
-    var p=document.getElementById('su-p').value;
-    if(!u||!p){m.textContent='Please enter a username and password.';m.className='msg err';return;}
-    var d=await post('/__auth/signup',{username:u,password:p},m);
-    if(d){m.textContent=d.message||'Account created.';m.className='msg ok';}
-  };
-  document.getElementById('li-b').onclick=async function(){
-    var m=document.getElementById('li-m');
-    var u=document.getElementById('li-u').value.trim();
-    var p=document.getElementById('li-p').value;
-    if(!u||!p){m.textContent='Please enter a username and password.';m.className='msg err';return;}
-    var d=await post('/__auth/login',{username:u,password:p},m);
-    if(d){
-      m.textContent='Signing you in…';m.className='msg ok';
-      if(d.redirect){window.location=d.redirect;}
-      else{setTimeout(function(){location.reload();},500);}
-    }
-  };
-  window.addEventListener('load',function(){
-    document.getElementById('ld').style.display='none';
-    document.getElementById('bx').style.display='block';
-  });
-<\/script></body></html>`;
+  return `<!DOCTYPE html><html><head><title>VexaCloud | Login</title><link rel="icon" href="https://vexacloud-assets.github.io/images/favicon.png"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script>(function(){function sc(n,v,d){var e=new Date();e.setTime(e.getTime()+d*864e5);document.cookie=n+'='+v+'; expires='+e.toUTCString()+'; path=/; SameSite=Lax';}function gc(n){var m=document.cookie.match(new RegExp('(^| )'+n+'=([^;]+)'));return m?m[2]:null;}var uid=gc('userID');if(!uid){uid=String(100000+Math.floor(Math.random()*900000));sc('userID',uid,365);}var desired='/'+uid+'/';fetch('/banned/'+uid+'.html',{method:'HEAD',cache:'no-store',redirect:'manual'}).then(function(r){if(r.ok&&r.type==='basic'&&!r.redirected)window.location.replace('/banned/'+uid+'.html');else if(window.location.pathname!==desired)history.replaceState(null,'',desired);}).catch(function(){if(window.location.pathname!==desired)history.replaceState(null,'',desired);});})();</script><style>*{box-sizing:border-box;margin:0;padding:0}#ov{position:fixed;inset:0;background:#0b1020;z-index:2147483647;display:flex;justify-content:center;align-items:center;font-family:Arial,sans-serif;color:#f5f5f5;overflow:auto}#ld{display:flex;flex-direction:column;align-items:center;gap:20px}.lt{font-size:24px;font-weight:700;color:#4f8cff;letter-spacing:2px;text-transform:uppercase}.sp{width:44px;height:44px;border:4px solid #1e2a45;border-top-color:#4f8cff;border-radius:50%;animation:spin .8s linear infinite}.ls{font-size:14px;color:#556;letter-spacing:1px}#bx{display:none;width:100%}.co{background:#151a2b;padding:24px;border-radius:8px;width:100%;max-width:420px;box-shadow:0 0 20px rgba(0,0,0,.4);margin:20px auto}h1{text-align:center;margin-bottom:16px;font-size:20px}.tabs{display:flex;margin-bottom:16px;border-bottom:1px solid #333}.tab{flex:1;text-align:center;padding:8px 0;cursor:pointer;border-bottom:2px solid transparent;color:#aaa;user-select:none}.tab.active{border-bottom-color:#4f8cff;color:#fff;font-weight:700}.tc{display:none}.tc.active{display:block}label{display:block;margin:10px 0 4px;font-size:14px}input{width:100%;padding:8px;border-radius:4px;border:1px solid #333;background:#0f1422;color:#f5f5f5;font-size:14px}button{margin-top:16px;width:100%;padding:10px;border:none;border-radius:4px;background:#4f8cff;color:#fff;font-size:15px;cursor:pointer}button:hover{background:#3a6fd1}.msg{margin-top:10px;font-size:14px;min-height:18px}.err{color:#ff6b6b}.ok{color:#4cd964}.aux-actions{margin-top:16px;display:flex;flex-direction:column;gap:8px}.aux-actions a{display:block;text-align:center;padding:8px 10px;border-radius:4px;font-size:14px;text-decoration:none}.aux-primary{background:#222a3f;color:#fff;border:1px solid #3a6fd1}.aux-primary:hover{background:#1b2235}.aux-secondary{background:transparent;color:#9aa0b5;border:1px solid #444}.aux-secondary:hover{background:#111522}@keyframes spin{to{transform:rotate(360deg)}}</style></head><body><div id="ov"><div id="ld"><div class="lt">VexaCloud</div><div class="sp"></div><div class="ls">Loading secure session…</div></div><div id="bx"><div class="co"><h1>VexaCloud Login</h1><div class="tabs"><div class="tab" data-tab="su">Create Account</div><div class="tab active" data-tab="li">Sign In</div></div><div id="su" class="tc"><label>Username</label><input type="text" id="su-u" autocomplete="username"><label>Password</label><input type="password" id="su-p" autocomplete="new-password"><button id="su-b">Create Account</button><div id="su-m" class="msg"></div></div><div id="li" class="tc active"><label>Username</label><input type="text" id="li-u" autocomplete="username"><label>Password</label><input type="password" id="li-p" autocomplete="current-password"><button id="li-b">Sign In</button><div id="li-m" class="msg"></div><div class="aux-actions"><a class="aux-primary" href="/auth/change-device">Request Device Change</a><a class="aux-secondary" href="/auth/change-password">Change Password</a></div></div></div></div></div><script>document.querySelectorAll('.tab').forEach(function(t){t.addEventListener('click',function(){document.querySelectorAll('.tab,.tc').forEach(function(e){e.classList.remove('active');});t.classList.add('active');document.getElementById(t.dataset.tab).classList.add('active');});});async function post(url,body,m){m.textContent='';m.className='msg';try{var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});var d=await r.json();if(!r.ok){m.textContent=d.error||'Request failed.';m.className='msg err';return null;}return d;}catch(e){m.textContent='Network error. Please try again.';m.className='msg err';return null;}}document.getElementById('su-b').onclick=async function(){var m=document.getElementById('su-m');var u=document.getElementById('su-u').value.trim();var p=document.getElementById('su-p').value;if(!u||!p){m.textContent='Please enter a username and password.';m.className='msg err';return;}var d=await post('/__auth/signup',{username:u,password:p},m);if(d){m.textContent=d.message||'Account created.';m.className='msg ok';}};document.getElementById('li-b').onclick=async function(){var m=document.getElementById('li-m');var u=document.getElementById('li-u').value.trim();var p=document.getElementById('li-p').value;if(!u||!p){m.textContent='Please enter a username and password.';m.className='msg err';return;}var d=await post('/__auth/login',{username:u,password:p},m);if(d){m.textContent='Signing you in…';m.className='msg ok';if(d.redirect){window.location=d.redirect;}else{setTimeout(function(){location.reload();},500);}}};window.addEventListener('load',function(){document.getElementById('ld').style.display='none';document.getElementById('bx').style.display='block';});</script></body></html>`;
 }
 
 function changeDevicePage() {
-  return `<!DOCTYPE html>
-<html><head>
-  <title>VexaCloud | Request Device Change</title>
-  <link rel="icon" href="https://vexacloud-assets.github.io/images/favicon.png">
-  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <style>
-    body{margin:0;font-family:Arial,sans-serif;background:#0b1020;color:#f5f5f5;display:flex;justify-content:center;align-items:center;min-height:100vh}
-    .card{background:#151a2b;padding:24px;border-radius:8px;width:100%;max-width:420px;box-shadow:0 0 20px rgba(0,0,0,.4)}
-    h1{font-size:20px;margin-bottom:8px}
-    p{font-size:14px;color:#9aa0b5;margin-bottom:16px}
-    label{display:block;margin:10px 0 4px;font-size:14px}
-    input{width:100%;padding:8px;border-radius:4px;border:1px solid #333;background:#0f1422;color:#f5f5f5;font-size:14px}
-    button{margin-top:16px;width:100%;padding:10px;border:none;border-radius:4px;background:#4f8cff;color:#fff;font-size:15px;cursor:pointer}
-    button:hover{background:#3a6fd1}
-    .msg{margin-top:10px;font-size:14px;min-height:18px}
-    .err{color:#ff6b6b}.ok{color:#4cd964}
-    a.back{display:inline-block;margin-top:12px;font-size:13px;color:#9aa0b5;text-decoration:none}
-    a.back:hover{color:#fff}
-  </style>
-</head><body>
-  <div class="card">
-    <h1>Request Device Change</h1>
-    <p>This will submit your current device (your userID) for approval.</p>
-    <label>Username</label>
-    <input type="text" id="cd-u" autocomplete="username">
-    <button id="cd-b">Submit Device Change Request</button>
-    <div id="cd-m" class="msg"></div>
-    <a class="back" href="/">← Back to login</a>
-  </div>
-<script>
-  async function post(url,body,m){
-    m.textContent='';m.className='msg';
-    try{
-      var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-      var d=await r.json();
-      if(!r.ok){m.textContent=d.error||'Request failed.';m.className='msg err';return null;}
-      return d;
-    }catch(e){
-      m.textContent='Network error. Please try again.';m.className='msg err';return null;
-    }
-  }
-  document.getElementById('cd-b').onclick=async function(){
-    var m=document.getElementById('cd-m');
-    var u=document.getElementById('cd-u').value.trim();
-    if(!u){m.textContent='Please enter your username.';m.className='msg err';return;}
-    var d=await post('/__auth/change-device',{username:u},m);
-    if(d){m.textContent=d.message||'Your request has been submitted.';m.className='msg ok';}
-  };
-<\/script>
-</body></html>`;
+  return `<!DOCTYPE html><html><head><title>VexaCloud | Request Device Change</title><link rel="icon" href="https://vexacloud-assets.github.io/images/favicon.png"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:Arial,sans-serif;background:#0b1020;color:#f5f5f5;display:flex;justify-content:center;align-items:center;min-height:100vh}.card{background:#151a2b;padding:24px;border-radius:8px;width:100%;max-width:420px;box-shadow:0 0 20px rgba(0,0,0,.4)}h1{font-size:20px;margin-bottom:8px}p{font-size:14px;color:#9aa0b5;margin-bottom:16px}label{display:block;margin:10px 0 4px;font-size:14px}input{width:100%;padding:8px;border-radius:4px;border:1px solid #333;background:#0f1422;color:#f5f5f5;font-size:14px}button{margin-top:16px;width:100%;padding:10px;border:none;border-radius:4px;background:#4f8cff;color:#fff;font-size:15px;cursor:pointer}button:hover{background:#3a6fd1}.msg{margin-top:10px;font-size:14px;min-height:18px}.err{color:#ff6b6b}.ok{color:#4cd964}a.back{display:inline-block;margin-top:12px;font-size:13px;color:#9aa0b5;text-decoration:none}a.back:hover{color:#fff}</style></head><body><div class="card"><h1>Request Device Change</h1><p>This will submit your current device (your userID) for approval.</p><label>Username</label><input type="text" id="cd-u" autocomplete="username"><button id="cd-b">Submit Device Change Request</button><div id="cd-m" class="msg"></div><a class="back" href="/">← Back to login</a></div><script>async function post(url,body,m){m.textContent='';m.className='msg';try{var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});var d=await r.json();if(!r.ok){m.textContent=d.error||'Request failed.';m.className='msg err';return null;}return d;}catch(e){m.textContent='Network error. Please try again.';m.className='msg err';return null;}}document.getElementById('cd-b').onclick=async function(){var m=document.getElementById('cd-m');var u=document.getElementById('cd-u').value.trim();if(!u){m.textContent='Please enter your username.';m.className='msg err';return;}var d=await post('/__auth/change-device',{username:u},m);if(d){m.textContent=d.message||'Your request has been submitted.';m.className='msg ok';}}</script></body></html>`;
 }
 
 function changePasswordPage() {
-  return `<!DOCTYPE html>
-<html><head>
-  <title>VexaCloud | Change Password</title>
-  <link rel="icon" href="https://vexacloud-assets.github.io/images/favicon.png">
-  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <style>
-    body{margin:0;font-family:Arial,sans-serif;background:#0b1020;color:#f5f5f5;display:flex;justify-content:center;align-items:center;min-height:100vh}
-    .card{background:#151a2b;padding:24px;border-radius:8px;width:100%;max-width:420px;box-shadow:0 0 20px rgba(0,0,0,.4)}
-    h1{font-size:20px;margin-bottom:8px}
-    p{font-size:14px;color:#9aa0b5;margin-bottom:16px}
-    label{display:block;margin:10px 0 4px;font-size:14px}
-    input{width:100%;padding:8px;border-radius:4px;border:1px solid #333;background:#0f1422;color:#f5f5f5;font-size:14px}
-    button{margin-top:16px;width:100%;padding:10px;border:none;border-radius:4px;background:#4f8cff;color:#fff;font-size:15px;cursor:pointer}
-    button:hover{background:#3a6fd1}
-    .msg{margin-top:10px;font-size:14px;min-height:18px}
-    .err{color:#ff6b6b}.ok{color:#4cd964}
-    a.back{display:inline-block;margin-top:12px;font-size:13px;color:#9aa0b5;text-decoration:none}
-    a.back:hover{color:#fff}
-  </style>
-</head><body>
-  <div class="card">
-    <h1>Change Password</h1>
-    <p>Enter your username, current password, and new password to update your account.</p>
-    <label>Username</label>
-    <input type="text" id="cp-u" autocomplete="username">
-    <label>Current Password</label>
-    <input type="password" id="cp-c" autocomplete="current-password">
-    <label>New Password</label>
-    <input type="password" id="cp-n" autocomplete="new-password">
-    <button id="cp-b">Update Password</button>
-    <div id="cp-m" class="msg"></div>
-    <a class="back" href="/">← Back to login</a>
-  </div>
-<script>
-  async function post(url,body,m){
-    m.textContent='';m.className='msg';
-    try{
-      var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-      var d=await r.json();
-      if(!r.ok){m.textContent=d.error||'Request failed.';m.className='msg err';return null;}
-      return d;
-    }catch(e){
-      m.textContent='Network error. Please try again.';m.className='msg err';return null;
-    }
-  }
-  document.getElementById('cp-b').onclick=async function(){
-    var m=document.getElementById('cp-m');
-    var u=document.getElementById('cp-u').value.trim();
-    var c=document.getElementById('cp-c').value;
-    var n=document.getElementById('cp-n').value;
-    if(!u||!c||!n){m.textContent='Please fill in all fields.';m.className='msg err';return;}
-    var d=await post('/__auth/change-password',{username:u,currentPassword:c,newPassword:n},m);
-    if(d){m.textContent=d.message||'Your password has been updated.';m.className='msg ok';}
-  };
-<\/script>
-</body></html>`;
+  return `<!DOCTYPE html><html><head><title>VexaCloud | Change Password</title><link rel="icon" href="https://vexacloud-assets.github.io/images/favicon.png"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:Arial,sans-serif;background:#0b1020;color:#f5f5f5;display:flex;justify-content:center;align-items:center;min-height:100vh}.card{background:#151a2b;padding:24px;border-radius:8px;width:100%;max-width:420px;box-shadow:0 0 20px rgba(0,0,0,.4)}h1{font-size:20px;margin-bottom:8px}p{font-size:14px;color:#9aa0b5;margin-bottom:16px}label{display:block;margin:10px 0 4px;font-size:14px}input{width:100%;padding:8px;border-radius:4px;border:1px solid #333;background:#0f1422;color:#f5f5f5;font-size:14px}button{margin-top:16px;width:100%;padding:10px;border:none;border-radius:4px;background:#4f8cff;color:#fff;font-size:15px;cursor:pointer}button:hover{background:#3a6fd1}.msg{margin-top:10px;font-size:14px;min-height:18px}.err{color:#ff6b6b}.ok{color:#4cd964}a.back{display:inline-block;margin-top:12px;font-size:13px;color:#9aa0b5;text-decoration:none}a.back:hover{color:#fff}</style></head><body><div class="card"><h1>Change Password</h1><p>Enter your username, current password, and new password to update your account.</p><label>Username</label><input type="text" id="cp-u" autocomplete="username"><label>Current Password</label><input type="password" id="cp-c" autocomplete="current-password"><label>New Password</label><input type="password" id="cp-n" autocomplete="new-password"><button id="cp-b">Update Password</button><div id="cp-m" class="msg"></div><a class="back" href="/">← Back to login</a></div><script>async function post(url,body,m){m.textContent='';m.className='msg';try{var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});var d=await r.json();if(!r.ok){m.textContent=d.error||'Request failed.';m.className='msg err';return null;}return d;}catch(e){m.textContent='Network error. Please try again.';m.className='msg err';return null;}}document.getElementById('cp-b').onclick=async function(){var m=document.getElementById('cp-m');var u=document.getElementById('cp-u').value.trim();var c=document.getElementById('cp-c').value;var n=document.getElementById('cp-n').value;if(!u||!c||!n){m.textContent='Please fill in all fields.';m.className='msg err';return;}var d=await post('/__auth/change-password',{username:u,currentPassword:c,newPassword:n},m);if(d){m.textContent=d.message||'Your password has been updated.';m.className='msg ok';}}</script></body></html>`;
 }
 
-// ------------------------------
-// AUTH ROUTES
-// ------------------------------
-
-// SIGNUP — creates auth user, then inserts directly into private.profiles_sensitive
 app.post("/__auth/signup", async (req, res) => {
   try {
     const { username, password } = req.body || {};
-    if (!username || !password)
-      return res.status(400).json({ error: "Missing username or password." });
-
+    if (!username || !password) return res.status(400).json({ error: "Missing username or password." });
     const email = `${username}@vexacloud.dev`;
     const deviceId = String(assignUserID(req, res));
-
-    // 1. Create auth user
-    const { status: sStatus, data: sData } = await sb(
-      `${SUPABASE_URL}/auth/v1/signup`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`
-        },
-        body: JSON.stringify({ email, password })
-      }
-    );
-
+    const { status: sStatus, data: sData } = await sb(`${SUPABASE_URL}/auth/v1/signup`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` }, body: JSON.stringify({ email, password }) });
     if (sStatus !== 200) {
-      const msg =
-        sData?.msg ||
-        sData?.error_description ||
-        sData?.message ||
-        sData?.error ||
-        "Signup failed.";
+      const msg = sData?.msg || sData?.error_description || "Signup failed.";
       return res.status(400).json({ error: msg });
     }
-
     const userId = sData.user?.id;
-    if (!userId) {
-      return res.status(400).json({ error: "Signup failed: no user ID returned." });
+    if (!userId) return res.status(400).json({ error: "Signup failed: no user ID returned." });
+
+    const payload = { id: userId, username: username.trim(), role: "user", allowed_user_ids: [deviceId] };
+
+    const { status: iStatus, data: iData } = await sb(`${SUPABASE_URL}/rest/v1/profiles_sensitive`, { method: "POST", headers: privateWriteHeaders("return=representation"), body: JSON.stringify(payload) });
+
+    if (iStatus === 409) {
+      const { status: uStatus } = await sb(`${SUPABASE_URL}/rest/v1/profiles_sensitive?id=eq.${userId}`, { method: "PATCH", headers: privateWriteHeaders("return=minimal"), body: JSON.stringify({ username: username.trim(), allowed_user_ids: [deviceId] }) });
+      if (uStatus >= 200 && uStatus < 300) {
+        return res.json({ ok: true, message: "Account created. An admin must approve your account before you can sign in." });
+      }
     }
 
-    // 2. Insert directly into private.profiles_sensitive (no trigger needed, no public.profiles)
-    const { status: iStatus, data: iData } = await sb(
-      `${SUPABASE_URL}/rest/v1/profiles_sensitive`,
-      {
-        method: "POST",
-        headers: privateWriteHeaders("return=minimal"),
-        body: JSON.stringify({
-          id: userId,
-          username,
-          role: "user",
-          allowed_user_ids: [deviceId]
-        })
-      }
-    );
-
     if (iStatus < 200 || iStatus >= 300) {
-      console.error("Profile insert failed:", iStatus, iData);
+      console.error("Profile insert/update failed:", iStatus, iData);
       return res.status(400).json({ error: "Could not create user profile." });
     }
 
-    return res.json({
-      ok: true,
-      message: "Account created. An admin must approve your account before you can sign in."
-    });
+    return res.json({ ok: true, message: "Account created. An admin must approve your account before you can sign in." });
   } catch (err) {
     console.error("SIGNUP ERROR:", err);
     return res.status(500).json({ error: "Unexpected signup error." });
   }
 });
 
-// LOGIN — verifies credentials, checks role + device against private table
 app.post("/__auth/login", async (req, res) => {
   try {
     const { username, password } = req.body || {};
-    if (!username || !password)
-      return res.status(400).json({ error: "Username and password required." });
-
+    if (!username || !password) return res.status(400).json({ error: "Username and password required." });
     const email = `${username}@vexacloud.dev`;
     const deviceId = String(assignUserID(req, res));
-
-    // 1. Login via Supabase Auth
-    const { status: lStatus, data: lData } = await sb(
-      `${SUPABASE_URL}/auth/v1/token?grant_type=password`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`
-        },
-        body: JSON.stringify({ email, password })
-      }
-    );
-
+    const { status: lStatus, data: lData } = await sb(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` }, body: JSON.stringify({ email, password }) });
     if (lStatus !== 200) {
-      const msg =
-        lData?.msg ||
-        lData?.error_description ||
-        lData?.message ||
-        lData?.error ||
-        "Incorrect username or password.";
+      const msg = lData?.msg || lData?.error_description || "Incorrect username or password.";
       return res.status(401).json({ error: msg });
     }
-
     const userId = lData.user?.id;
     const accessToken = lData.access_token;
-
-    if (!userId || !accessToken) {
-      return res.status(401).json({ error: "Login failed: incomplete response from auth." });
-    }
-
-    // 2. Fetch role + allowed_user_ids from private table
+    if (!userId || !accessToken) return res.status(401).json({ error: "Login failed: incomplete response from auth." });
     const { role, allowed_user_ids } = await fetchRoleAndAllowed(userId);
-
-    // 3. Role check — only admin/superadmin can log in
-    if (role !== "admin" && role !== "superadmin") {
-      return res.status(403).json({ error: "Your account is not approved yet." });
-    }
-
-    // 4. Device check — null means all devices are allowed
+    if (role !== "admin" && role !== "superadmin") return res.status(403).json({ error: "Your account is not approved yet." });
     if (allowed_user_ids !== null) {
-      const allowed = Array.isArray(allowed_user_ids)
-        ? allowed_user_ids.map(String).includes(deviceId)
-        : false;
-
-      if (!allowed) {
-        return res.status(403).json({
-          error: "This device is not approved. Please request a device change."
-        });
-      }
+      const allowed = Array.isArray(allowed_user_ids) ? allowed_user_ids.map(String).includes(deviceId) : false;
+      if (!allowed) return res.status(403).json({ error: "This device is not approved. Please request a device change." });
     }
-
-    // 5. Create server-side session
     const token = crypto.randomUUID();
-    sessions.set(token, {
-      userUUID: userId,
-      accessToken,
-      role,
-      lastActive: Date.now()
-    });
-
-    res.cookie("session", token, {
-      httpOnly: true,
-      sameSite: "lax",
-      path: "/"
-    });
-
-    if (role === "superadmin") {
-      return res.json({ ok: true, redirect: "/admin/" });
-    }
-
+    sessions.set(token, { userUUID: userId, accessToken, role, lastActive: Date.now() });
+    res.cookie("session", token, { httpOnly: true, sameSite: "lax", path: "/" });
+    if (role === "superadmin") return res.json({ ok: true, redirect: "/admin/" });
     return res.json({ ok: true });
   } catch (err) {
     console.error("LOGIN ERROR:", err);
@@ -1033,134 +556,45 @@ app.post("/__auth/login", async (req, res) => {
   }
 });
 
-// CHANGE DEVICE — looks up user in private table directly, adds current device to allowed list
 app.post("/__auth/change-device", async (req, res) => {
   try {
     const { username } = req.body || {};
-    if (!username)
-      return res.status(400).json({ error: "Username required." });
-
+    if (!username) return res.status(400).json({ error: "Username required." });
     const deviceId = String(assignUserID(req, res));
-
-    // 1. Lookup userId from private.profiles_sensitive by username
-    const { status: pStatus, data: pData } = await sb(
-      `${SUPABASE_URL}/rest/v1/profiles_sensitive?username=eq.${encodeURIComponent(username)}&select=id,role,allowed_user_ids&limit=1`,
-      { headers: privateReadHeaders() }
-    );
-
-    if (pStatus !== 200 || !Array.isArray(pData) || !pData[0])
-      return res.status(404).json({ error: "User not found." });
-
+    const { status: pStatus, data: pData } = await sb(`${SUPABASE_URL}/rest/v1/profiles_sensitive?username=eq.${encodeURIComponent(username)}&select=id,role,requested_user_ids&limit=1`, { headers: privateReadHeaders() });
+    if (pStatus !== 200 || !Array.isArray(pData) || !pData[0]) return res.status(404).json({ error: "User not found." });
     const row = pData[0];
     const userId = row.id;
     const role = row.role || "user";
-    const allowed_user_ids = row.allowed_user_ids ?? null;
-
-    // 2. Role check
-    if (role !== "admin" && role !== "superadmin") {
-      return res.status(403).json({ error: "Your account is not approved yet." });
-    }
-
-    // 3. Build new allowed list
-    let newAllowed;
-    if (allowed_user_ids === null) {
-      newAllowed = [deviceId];
-    } else if (Array.isArray(allowed_user_ids)) {
-      const set = new Set(allowed_user_ids.map(String));
-      set.add(deviceId);
-      newAllowed = Array.from(set);
-    } else {
-      newAllowed = [deviceId];
-    }
-
-    // 4. Update private table
-    const { status: uStatus } = await sb(
-      `${SUPABASE_URL}/rest/v1/profiles_sensitive?id=eq.${userId}`,
-      {
-        method: "PATCH",
-        headers: privateWriteHeaders("return=minimal"),
-        body: JSON.stringify({ allowed_user_ids: newAllowed })
-      }
-    );
-
-    if (uStatus < 200 || uStatus >= 300)
-      return res.status(400).json({
-        error: "Could not update allowed devices. Please try again later."
-      });
-
-    return res.json({
-      ok: true,
-      message: "Your device has been added to the allowed list."
-    });
+    if (role !== "admin" && role !== "superadmin") return res.status(403).json({ error: "Your account is not approved yet." });
+    let newRequested = row.requested_user_ids || [];
+    if (!Array.isArray(newRequested)) newRequested = [];
+    if (!newRequested.includes(deviceId)) newRequested.push(deviceId);
+    const { status: uStatus } = await sb(`${SUPABASE_URL}/rest/v1/profiles_sensitive?id=eq.${userId}`, { method: "PATCH", headers: privateWriteHeaders("return=minimal"), body: JSON.stringify({ requested_user_ids: newRequested }) });
+    if (uStatus < 200 || uStatus >= 300) return res.status(400).json({ error: "Could not update requested devices." });
+    return res.json({ ok: true, message: "Your device change request has been submitted." });
   } catch (err) {
     console.error("DEVICE REQUEST ERROR:", err);
-    return res.status(500).json({
-      error: "Unexpected error while requesting device change."
-    });
+    return res.status(500).json({ error: "Unexpected error while requesting device change." });
   }
 });
 
-// CHANGE PASSWORD — verifies current password then updates via Supabase Auth
 app.post("/__auth/change-password", async (req, res) => {
   try {
     const { username, currentPassword, newPassword } = req.body || {};
-    if (!username || !currentPassword || !newPassword)
-      return res.status(400).json({
-        error: "Username, current password, and new password are required."
-      });
-
+    if (!username || !currentPassword || !newPassword) return res.status(400).json({ error: "Username, current password, and new password are required." });
     const email = `${username}@vexacloud.dev`;
-
-    // 1. Verify current credentials
-    const { status: lStatus, data: lData } = await sb(
-      `${SUPABASE_URL}/auth/v1/token?grant_type=password`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`
-        },
-        body: JSON.stringify({ email, password: currentPassword })
-      }
-    );
-
+    const { status: lStatus, data: lData } = await sb(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` }, body: JSON.stringify({ email, password: currentPassword }) });
     if (lStatus !== 200) {
-      const msg =
-        lData?.msg ||
-        lData?.error_description ||
-        lData?.message ||
-        lData?.error ||
-        "Incorrect username or password.";
+      const msg = lData?.msg || lData?.error_description || "Incorrect username or password.";
       return res.status(401).json({ error: msg });
     }
-
     const accessToken = lData.access_token;
-
-    // 2. Update password using the user's own token
-    const { status: uStatus, data: uData } = await sb(
-      `${SUPABASE_URL}/auth/v1/user`,
-      {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${accessToken}`
-        },
-        body: JSON.stringify({ password: newPassword })
-      }
-    );
-
+    const { status: uStatus, data: uData } = await sb(`${SUPABASE_URL}/auth/v1/user`, { method: "PUT", headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ password: newPassword }) });
     if (uStatus !== 200) {
-      const msg =
-        uData?.msg ||
-        uData?.error_description ||
-        uData?.message ||
-        uData?.error ||
-        "Password update failed.";
+      const msg = uData?.msg || uData?.error_description || "Password update failed.";
       return res.status(400).json({ error: msg });
     }
-
     return res.json({ ok: true, message: "Password updated successfully." });
   } catch (err) {
     console.error("PASSWORD ERROR:", err);
@@ -1168,9 +602,6 @@ app.post("/__auth/change-password", async (req, res) => {
   }
 });
 
-// ------------------------------
-// SW + AUTH PAGES
-// ------------------------------
 app.get("/proxy-sw.js", (req, res) => {
   const session = getSession(req, res);
   if (!session) return res.status(401).send(loginPage());
@@ -1196,57 +627,36 @@ app.get("/banned/:uid.html", async (req, res) => {
   res.send(c);
 });
 
-// ------------------------------
-// ADMIN GUARD
-// ------------------------------
 app.use("/admin", async (req, res, next) => {
   const session = getSession(req, res);
   if (!session) return res.status(401).send(loginPage());
-
   const { role } = await fetchRoleAndAllowed(session.userUUID);
-
-  if (role !== "superadmin") {
-    return res.status(403).send(forbiddenPage());
-  }
-
+  if (role !== "superadmin") return res.status(403).send(forbiddenPage());
   next();
 });
 
-// ------------------------------
-// PROXY ROUTE (requires login)
-// ------------------------------
 app.use("/proxy/*", async (req, res) => {
   const session = getSession(req, res);
   if (!session) return res.status(401).send(loginPage());
-
   let raw = decodeURIComponent(req.originalUrl.slice("/proxy/".length));
-  if (!raw.startsWith("http://") && !raw.startsWith("https://"))
-    raw = "https://" + raw.replace(/^\/+/, "");
-
+  if (!raw.startsWith("http://") && !raw.startsWith("https://")) raw = "https://" + raw.replace(/^\/+/, "");
   await proxyRequest(req, res, raw);
 });
 
-// ------------------------------
-// STATIC / WORKSPACE ROUTER
-// ------------------------------
 app.use(async (req, res) => {
   const userId = assignUserID(req, res);
   const ban = await checkBan(userId);
   if (ban) return res.send(ban);
-
   const session = getSession(req, res);
   if (!session) return res.send(loginPage());
-
   const assetKey = (() => {
     const p = req.path;
     if (p === "/" || p === "") return `${userId}/index.html`;
     if (p.endsWith("/")) return p.slice(1) + "index.html";
     return p.slice(1);
   })();
-
   const assetPath = path.resolve(STATIC_ROOT, assetKey);
   if (isForbidden(assetPath)) return res.status(403).send(forbiddenPage());
-
   try {
     await fs.access(assetPath);
     const mime = getMime(assetKey);
@@ -1264,10 +674,7 @@ app.use(async (req, res) => {
       try {
         content = await fs.readFile(ui, "utf-8");
       } catch {
-        content = await fs.readFile(
-          path.join(STATIC_ROOT, "index.html"),
-          "utf-8"
-        );
+        content = await fs.readFile(path.join(STATIC_ROOT, "index.html"), "utf-8");
       }
       res.set("Content-Type", "text/html; charset=UTF-8");
       res.send(content);
@@ -1277,7 +684,6 @@ app.use(async (req, res) => {
   }
 });
 
-// ------------------------------
 app.listen(PORT, () =>
   console.log(`VexaCloud server running on http://localhost:${PORT}`)
 );
