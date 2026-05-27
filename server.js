@@ -190,77 +190,80 @@ async function fetchRoleAndAllowed(userId) {
   }
 }
 
-function cleanProxyLeakage(urlStr, proxyOrigin) {
-  if (!urlStr || typeof urlStr !== "string") return urlStr;
-  try {
-    const u = new URL(urlStr);
-    let changed = false;
-    const critical = ["returnUrl","ru","redirect_uri","redirectUrl","return_url","callback","next","redir"];
-    u.searchParams.forEach((val, key) => {
-      let value = val;
-      try { value = decodeURIComponent(val); } catch {}
-      if (critical.some((c) => key.toLowerCase().includes(c))) {
-        while (value.includes("/proxy/")) {
-          const idx = value.lastIndexOf("/proxy/");
-          const after = value.slice(idx + 7);
-          try {
-            const clean = new URL(after.startsWith("http") ? after : "https://" + after);
-            value = clean.href;
-            changed = true;
-          } catch { break; }
-        }
-        u.searchParams.set(key, value);
-      } else if (value.includes("/proxy/")) {
-        const idx = value.lastIndexOf("/proxy/");
-        if (idx !== -1) {
-          const after = value.slice(idx + 7);
-          try {
-            const clean = new URL(after.startsWith("http") ? after : "https://" + after);
-            u.searchParams.set(key, clean.href);
-            changed = true;
-          } catch {}
-        }
-      }
-    });
-    if (u.pathname.includes("/proxy/")) {
-      const parts = u.pathname.split("/proxy/");
-      if (parts.length > 1) {
-        try {
-          const last = parts[parts.length - 1];
-          const clean = new URL(last.startsWith("http") ? last : "https://" + last);
-          u.pathname = clean.pathname;
-          u.search = clean.search;
-          u.hash = clean.hash;
-        } catch {}
-      }
-    }
-    return changed ? u.toString() : urlStr;
-  } catch {
-    return urlStr;
-  }
-}
-
+// ─── Service Worker ────────────────────────────────────────────────────────────
+// The SW intercepts ALL fetches from the proxy origin that are NOT already
+// under /proxy/ and rewrites them so they go through the proxy.  This is the
+// last-resort safety net for any URL that escapes the in-page shim.
 const SERVICE_WORKER_JS = `
 'use strict';
 var PFX = '/proxy/';
-var MY = self.location.origin;
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+var MY  = self.location.origin;
+
+self.addEventListener('install',  () => self.skipWaiting());
+self.addEventListener('activate', e  => e.waitUntil(self.clients.claim()));
+
 self.addEventListener('fetch', event => {
-  const url = event.request.url;
-  if (url.includes('/__auth') || url.includes('/banned/')) return;
+  var url = event.request.url;
+
+  // Never intercept auth, banned, or sw registration requests
+  if (url.includes('/__auth') || url.includes('/banned/') || url.includes('/proxy-sw.js')) return;
+
+  // Already proxied — let it through as-is
   if (url.startsWith(MY + PFX)) return;
+
+  // Request to our own origin that is NOT under /proxy/ (e.g. a stray relative
+  // navigation that landed on the proxy server) — rewrite to the proxy.
+  // We only do this for requests whose initiator is a proxied page; we detect
+  // this by checking the Referer header.
+  var ref = event.request.referrer || '';
+  if (url.startsWith(MY + '/') && !ref.includes(PFX)) return; // own-origin, non-proxy page
+
+  if (url.startsWith(MY + '/') && ref.includes(PFX)) {
+    // Strip our origin prefix and treat the path as a relative URL against the
+    // target origin embedded in the referer.
+    var targetOrigin = '';
+    try {
+      var refUrl   = new URL(ref);
+      var afterPfx = refUrl.pathname.slice(PFX.length); // e.g. "https://example.com/page"
+      var tUrl     = new URL(afterPfx.startsWith('http') ? afterPfx : 'https://' + afterPfx);
+      targetOrigin = tUrl.origin;
+    } catch(e) {}
+
+    if (targetOrigin) {
+      var relPath = url.slice(MY.length); // e.g. "/auth/callback"
+      var absolute = targetOrigin + relPath;
+      event.respondWith(
+        fetch(MY + PFX + absolute, {
+          method:      event.request.method,
+          headers:     event.request.headers,
+          body:        ['GET','HEAD'].includes(event.request.method) ? undefined : event.request.body,
+          redirect:    'follow',
+          credentials: 'include'
+        }).catch(() => new Response('SW proxy error', { status: 502 }))
+      );
+      return;
+    }
+  }
+
+  // Request to a completely external origin — wrap it through the proxy
   if (!url.startsWith(MY)) {
-    event.respondWith(fetch(MY + PFX + url, {
-      method: event.request.method,
-      headers: event.request.headers,
-      body: ['GET','HEAD'].includes(event.request.method) ? undefined : event.request.body,
-      redirect: 'follow', credentials: 'include'
-    }).catch(() => new Response('SW Error', {status:502})));
+    event.respondWith(
+      fetch(MY + PFX + url, {
+        method:      event.request.method,
+        headers:     event.request.headers,
+        body:        ['GET','HEAD'].includes(event.request.method) ? undefined : event.request.body,
+        redirect:    'follow',
+        credentials: 'include'
+      }).catch(() => new Response('SW proxy error', { status: 502 }))
+    );
   }
 });
 `;
 
+// ─── In-page shim ──────────────────────────────────────────────────────────────
+// Injected as the very first <script> in every HTML page served through the
+// proxy.  It overrides window.location, fetch, XHR, history, link clicks, form
+// submits, and DOM mutations so that the target page never sees the proxy URL.
 function buildShim(targetOrigin, targetHref) {
   const TO = JSON.stringify(targetOrigin);
   const TH = JSON.stringify(targetHref);
@@ -271,25 +274,218 @@ var TO=${TO};
 var TH=${TH};
 var RL=window.location;
 var MYORIGIN=RL.origin;
-if("serviceWorker"in navigator) navigator.serviceWorker.register("/proxy-sw.js",{scope:"/"}).catch(()=>{});
-function skip(s){if(!s||s==="")return true;var p=s.startsWith.bind(s);return p(PFX)||p("data:")||p("blob:")||p("javascript:")||p("mailto:")||p("tel:")||p("#");}
-function toProxy(u){if(!u)return u; var s=""+u; if(skip(s))return s;if(s.startsWith(MYORIGIN+PFX))return s.slice(MYORIGIN.length);if(s.startsWith(MYORIGIN+"/"))s=s.slice(MYORIGIN.length);try{var abs=(s.startsWith("http"))?s:(s.startsWith("//")?"https:"+s:new URL(s,TH).href);var parsed=new URL(abs);if(parsed.protocol!=="http:"&&parsed.protocol!=="https:")return s;return PFX+abs;}catch(e){return s;}}
-function navTo(u,replace){var p=toProxy(u);var abs=p.startsWith("http")?p:MYORIGIN+p;try{replace?RL.replace(abs):RL.assign(abs);}catch(e){}}
-var _parsed;try{_parsed=new URL(TH);}catch(e){_parsed={href:TH,origin:TO,protocol:"https:",host:"",hostname:"",port:"",pathname:"/",search:"",hash:""}};
-var _loc={get href(){return TH;},get origin(){return TO;},get protocol(){return _parsed.protocol;},get host(){return _parsed.host;},get hostname(){return _parsed.hostname;},get port(){return _parsed.port;},get pathname(){return _parsed.pathname;},get search(){return _parsed.search;},get hash(){return _parsed.hash;},assign(u){navTo(u,false);},replace(u){navTo(u,true);},reload(){RL.reload();},toString(){return TH;}};
-try{Object.defineProperty(window,"location",{get:()=>_loc,set:v=>navTo(""+v,false),configurable:true});}catch(e){}
-try{Object.defineProperty(document,"URL",{get:()=>TH,configurable:true});}catch(e){}
-try{Object.defineProperty(document,"referrer",{get:()=>TO,configurable:true});}catch(e){}
-var _oPush=history.pushState.bind(history);var _oRepl=history.replaceState.bind(history);
-history.pushState=function(st,ti,url){if(url&&(url.startsWith("http"))&&!url.startsWith(TO)){RL.assign(MYORIGIN+toProxy(url));return;}return _oPush(st,ti,url);};
-history.replaceState=function(st,ti,url){if(url&&(url.startsWith("http"))&&!url.startsWith(TO)){RL.replace(MYORIGIN+toProxy(url));return;}return _oRepl(st,ti,url);};
-var _oFetch=window.fetch;window.fetch=function(i,init){try{if(typeof i==="string"&&!skip(i)&&!i.startsWith(MYORIGIN))i=MYORIGIN+toProxy(i);}catch(e){}return _oFetch.call(this,i,init);};
-var _oXHR=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(){var a=Array.prototype.slice.call(arguments);if(a[1]&&typeof a[1]==="string"&&!skip(a[1])&&!a[1].startsWith(MYORIGIN))a[1]=MYORIGIN+toProxy(a[1]);return _oXHR.apply(this,a);};
-document.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(a&&a.href&&!a.href.startsWith("#")&&!a.href.startsWith("javascript:")){try{e.preventDefault();e.stopImmediatePropagation();RL.assign(MYORIGIN+toProxy(new URL(a.href,TH).href));}catch(ex){}}},true);
-document.addEventListener("submit",function(e){var f=e.target;if(f&&f.action){try{f.action=MYORIGIN+toProxy(new URL(f.action,TH).href);}catch(ex){}}},true);
-new MutationObserver(m=>m.forEach(mut=>{if(mut.addedNodes)mut.addedNodes.forEach(n=>{if(n.nodeType===1){["src","href","action","data"].forEach(a=>{var v=n.getAttribute(a);if(v&&!skip(v))n.setAttribute(a,toProxy(v));});}})})).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:["src","href","action","data"]});
-})();</script>`;
+
+// Register service worker for escape-hatch interception
+if("serviceWorker"in navigator){
+  navigator.serviceWorker.register("/proxy-sw.js",{scope:"/"}).catch(function(){});
 }
+
+/* ── URL helpers ── */
+function skip(s){
+  if(!s||s==="")return true;
+  var p=s.startsWith.bind(s);
+  // Already proxied, or non-http scheme
+  return p(PFX)||p(MYORIGIN+PFX)||p("data:")||p("blob:")||p("javascript:")||p("mailto:")||p("tel:")||s==="/"||s.startsWith("#");
+}
+
+function toProxy(u,base){
+  if(!u)return u;
+  var s=""+u;
+  if(skip(s))return s;
+  // Strip our own origin prefix to get a clean relative path first
+  if(s.startsWith(MYORIGIN+"/"))s=s.slice(MYORIGIN.length);
+  try{
+    var abs;
+    if(s.startsWith("http:")||s.startsWith("https:")){
+      abs=s;
+    } else if(s.startsWith("//")){
+      abs="https:"+s;
+    } else {
+      // Relative URL — resolve against the provided base or the current target href
+      var resolveBase=base||TH;
+      abs=new URL(s,resolveBase).href;
+    }
+    var parsed=new URL(abs);
+    if(parsed.protocol!=="http:"&&parsed.protocol!=="https:")return s;
+    return PFX+abs;
+  }catch(e){return s;}
+}
+
+/* ── Fake location object ── */
+var _parsed;
+try{_parsed=new URL(TH);}catch(e){
+  _parsed={href:TH,origin:TO,protocol:"https:",host:"",hostname:"",port:"",pathname:"/",search:"",hash:""};
+}
+
+function navTo(u,replace){
+  // Resolve relative URLs against the TARGET origin, not the proxy origin
+  var proxied;
+  try{
+    var abs=new URL(u,TH).href;
+    proxied=toProxy(abs);
+  }catch(e){
+    proxied=toProxy(u);
+  }
+  var dest=proxied.startsWith("http")?proxied:MYORIGIN+proxied;
+  try{replace?RL.replace(dest):RL.assign(dest);}catch(e){}
+}
+
+var _loc={
+  get href()    {return TH;},
+  get origin()  {return TO;},
+  get protocol(){return _parsed.protocol;},
+  get host()    {return _parsed.host;},
+  get hostname(){return _parsed.hostname;},
+  get port()    {return _parsed.port;},
+  get pathname(){return _parsed.pathname;},
+  get search()  {return _parsed.search;},
+  get hash()    {return _parsed.hash;},
+  assign(u)     {navTo(u,false);},
+  replace(u)    {navTo(u,true);},
+  reload()      {RL.reload();},
+  toString()    {return TH;}
+};
+try{Object.defineProperty(window,"location",{get:()=>_loc,set:v=>navTo(""+v,false),configurable:true});}catch(e){}
+try{Object.defineProperty(document,"URL",     {get:()=>TH,configurable:true});}catch(e){}
+try{Object.defineProperty(document,"domain",  {get:()=>_parsed.hostname,set:()=>{},configurable:true});}catch(e){}
+try{Object.defineProperty(document,"referrer",{get:()=>TO,configurable:true});}catch(e){}
+
+/* ── history ── */
+var _oPush=history.pushState.bind(history);
+var _oRepl=history.replaceState.bind(history);
+function histNav(fn,st,ti,url){
+  if(!url)return fn(st,ti,url);
+  // Resolve relative against target, then proxy
+  var abs;
+  try{abs=new URL(url,TH).href;}catch(e){abs=url;}
+  if(abs.startsWith(TO)||abs.startsWith("/")){
+    // Same-origin relative or absolute path on target
+    try{abs=new URL(url.startsWith("/")?TO+url:url,TH).href;}catch(e){}
+  }
+  var proxied=toProxy(abs);
+  var dest=proxied.startsWith("http")?proxied:MYORIGIN+proxied;
+  fn(st,ti,dest);
+}
+history.pushState   =function(st,ti,url){histNav(_oPush,st,ti,url);};
+history.replaceState=function(st,ti,url){histNav(_oRepl,st,ti,url);};
+
+/* ── fetch ── */
+var _oFetch=window.fetch;
+window.fetch=function(i,init){
+  try{
+    if(typeof i==="string"&&!skip(i)){
+      i=MYORIGIN+toProxy(i,TH);
+    } else if(i&&typeof i==="object"&&i.url&&!skip(i.url)){
+      // Request object
+      i=new Request(MYORIGIN+toProxy(i.url,TH),i);
+    }
+  }catch(e){}
+  return _oFetch.call(this,i,init);
+};
+
+/* ── XMLHttpRequest ── */
+var _oXHR=XMLHttpRequest.prototype.open;
+XMLHttpRequest.prototype.open=function(){
+  var a=Array.prototype.slice.call(arguments);
+  if(a[1]&&typeof a[1]==="string"&&!skip(a[1])){
+    try{a[1]=MYORIGIN+toProxy(a[1],TH);}catch(e){}
+  }
+  return _oXHR.apply(this,a);
+};
+
+/* ── WebSocket ── */
+var _oWS=window.WebSocket;
+if(_oWS){
+  window.WebSocket=function(url,protocols){
+    try{
+      // Proxy ws:// and wss:// through a /proxy/ ws tunnel if needed
+      // For now just allow — ws proxying requires server-side support
+    }catch(e){}
+    return protocols?new _oWS(url,protocols):new _oWS(url);
+  };
+  window.WebSocket.prototype=_oWS.prototype;
+  window.WebSocket.CONNECTING=_oWS.CONNECTING;
+  window.WebSocket.OPEN=_oWS.OPEN;
+  window.WebSocket.CLOSING=_oWS.CLOSING;
+  window.WebSocket.CLOSED=_oWS.CLOSED;
+}
+
+/* ── Link clicks ── */
+document.addEventListener("click",function(e){
+  var a=e.target.closest&&e.target.closest("a");
+  if(!a)return;
+  var href=a.getAttribute("href");
+  if(!href||href.startsWith("#")||href.startsWith("javascript:"))return;
+  try{
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    var abs=new URL(href,TH).href;
+    RL.assign(MYORIGIN+toProxy(abs));
+  }catch(ex){}
+},true);
+
+/* ── Form submits ── */
+document.addEventListener("submit",function(e){
+  var f=e.target;
+  if(f&&f.action){
+    try{
+      var abs=new URL(f.action,TH).href;
+      f.action=MYORIGIN+toProxy(abs);
+    }catch(ex){}
+  }
+},true);
+
+/* ── DOM mutations ── */
+new MutationObserver(function(mutations){
+  mutations.forEach(function(mut){
+    if(mut.type==="attributes"){
+      var n=mut.target;
+      var a=mut.attributeName;
+      var v=n.getAttribute(a);
+      if(v&&!skip(v)){
+        try{n.setAttribute(a,toProxy(v,TH));}catch(e){}
+      }
+    }
+    if(mut.addedNodes){
+      mut.addedNodes.forEach(function(n){
+        if(n.nodeType!==1)return;
+        ["src","href","action","data","poster","formaction"].forEach(function(a){
+          var v=n.getAttribute(a);
+          if(v&&!skip(v)){
+            try{n.setAttribute(a,toProxy(v,TH));}catch(e){}
+          }
+        });
+        // Also handle all descendants
+        n.querySelectorAll&&["src","href","action","data","poster","formaction"].forEach(function(a){
+          n.querySelectorAll("["+a+"]").forEach(function(el){
+            var v=el.getAttribute(a);
+            if(v&&!skip(v)){
+              try{el.setAttribute(a,toProxy(v,TH));}catch(e){}
+            }
+          });
+        });
+      });
+    }
+  });
+}).observe(document.documentElement,{
+  childList:true,subtree:true,
+  attributes:true,
+  attributeFilter:["src","href","action","data","poster","formaction","srcset"]
+});
+
+/* ── open() ── */
+var _oOpen=window.open;
+window.open=function(url,name,features){
+  if(url&&!skip(url)){
+    try{url=MYORIGIN+toProxy(new URL(url,TH).href);}catch(e){}
+  }
+  return _oOpen.call(this,url,name,features);
+};
+
+})();<\/script>`;
+}
+
+// ─── URL rewriting helpers ─────────────────────────────────────────────────────
 
 function resolveAndProxy(rawUrl, base) {
   const s = (rawUrl || "").trim();
@@ -309,9 +505,17 @@ function rewriteCSS(css, base) {
 
 function rewriteHTML(html, targetHref, proxyOrigin) {
   const base = new URL(targetHref);
+
+  // Strip security headers that would block framing or leak origin info
   html = html.replace(/<meta\b[^>]*?http-equiv\s*=\s*['"]?(?:content-security-policy|x-frame-options|x-content-type-options|referrer-policy|cross-origin[^'"]*?)['"]?[^>]*?\/?>/gi, "");
+  // Remove existing <base> tags — we inject our own
   html = html.replace(/<base\b[^>]*?\/?>/gi, "");
-  html = html.replace(/((?:src|href|action|data|poster|formaction|data-src|data-original|data-lazy)\s*=\s*)(['"])([^'"\s>][^'"\s>]*)\2/gi, (_, eq, q, url) => `${eq}${q}${resolveAndProxy(url, base)}${q}`);
+
+  // Rewrite attribute URLs (src, href, action, etc.)
+  html = html.replace(/((?:src|href|action|data|poster|formaction|data-src|data-original|data-lazy)\s*=\s*)(['"])([^'"\s>][^'"\s>]*)\2/gi,
+    (_, eq, q, url) => `${eq}${q}${resolveAndProxy(url, base)}${q}`);
+
+  // Rewrite srcset
   html = html.replace(/(\ssrcset\s*=\s*)(['"])([^'"]+)\2/gi, (_, eq, q, srcset) => {
     const rw = srcset.split(",").map((p) => {
       const parts = p.trim().split(/\s+/);
@@ -321,29 +525,61 @@ function rewriteHTML(html, targetHref, proxyOrigin) {
     }).join(", ");
     return `${eq}${q}${rw}${q}`;
   });
-  html = html.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (_, o, css, c) => `${o}${rewriteCSS(css, base.href)}${c}`);
+
+  // Rewrite inline CSS
+  html = html.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi,
+    (_, o, css, c) => `${o}${rewriteCSS(css, base.href)}${c}`);
+
+  // Rewrite inline style attributes
+  html = html.replace(/(\bstyle\s*=\s*)(['"])([\s\S]*?)\2/gi,
+    (_, eq, q, css) => `${eq}${q}${rewriteCSS(css, base.href)}${q}`);
+
+  // Build and inject the shim + a <base> that points to the TARGET origin
+  // (not the proxy origin) so relative URLs inside the page resolve correctly.
   const shim = buildShim(base.origin, targetHref);
-  const baseTag = `<base href="/proxy/${base.origin}/">`;
+  // The base tag uses the real target origin so that any URL the browser
+  // resolves natively (before the shim can intercept) still lands on the
+  // correct absolute URL — which the shim will then proxy.
+  const baseTag = `<base href="${targetHref.endsWith("/") ? targetHref : targetHref + "/"}">`;
   const injection = shim + "\n" + baseTag;
+
   if (/<head\b/i.test(html)) return html.replace(/(<head\b[^>]*>)/i, `$1\n${injection}`);
   if (/<html\b/i.test(html)) return html.replace(/(<html\b[^>]*>)/i, `$1\n<head>\n${injection}\n</head>`);
   return injection + "\n" + html;
 }
 
-const HOP_BY_HOP = new Set(["connection","keep-alive","proxy-authenticate","proxy-authorization","te","trailers","transfer-encoding","upgrade","content-encoding","content-length"]);
-const STRIP_RES = new Set(["content-security-policy","content-security-policy-report-only","x-frame-options","strict-transport-security","x-content-type-options","permissions-policy","cross-origin-opener-policy","cross-origin-embedder-policy","cross-origin-resource-policy","expect-ct","referrer-policy"]);
+// ─── Header helpers ───────────────────────────────────────────────────────────
+
+const HOP_BY_HOP = new Set([
+  "connection","keep-alive","proxy-authenticate","proxy-authorization",
+  "te","trailers","transfer-encoding","upgrade","content-encoding","content-length"
+]);
+
+const STRIP_RES = new Set([
+  "content-security-policy","content-security-policy-report-only",
+  "x-frame-options","strict-transport-security","x-content-type-options",
+  "permissions-policy","cross-origin-opener-policy","cross-origin-embedder-policy",
+  "cross-origin-resource-policy","expect-ct","referrer-policy"
+]);
 
 function buildReqHeaders(incoming, targetHost, targetOrigin) {
   const out = {};
   for (const [k, v] of Object.entries(incoming)) {
     const l = k.toLowerCase();
-    if (HOP_BY_HOP.has(l) || ["host","x-forwarded-for","x-forwarded-host","via","forwarded"].includes(l)) continue;
-    if (l === "origin") { out.origin = targetOrigin; continue; }
+    if (HOP_BY_HOP.has(l)) continue;
+    if (["host","x-forwarded-for","x-forwarded-host","via","forwarded"].includes(l)) continue;
+    if (l === "origin") {
+      out.origin = targetOrigin;
+      continue;
+    }
     if (l === "referer") {
       try {
         const sv = String(v);
         const i = sv.indexOf("/proxy/");
-        if (i !== -1) out.referer = sv.slice(i + 7);
+        if (i !== -1) {
+          // Strip the /proxy/ prefix to give the real target URL as referer
+          out.referer = sv.slice(i + 7);
+        }
       } catch {}
       continue;
     }
@@ -360,105 +596,135 @@ function buildResHeaders(incoming, targetOrigin, proxyOrigin) {
   for (const [k, v] of Object.entries(incoming)) {
     const l = k.toLowerCase();
     if (HOP_BY_HOP.has(l) || STRIP_RES.has(l)) continue;
+
     if (l === "set-cookie") {
       const arr = Array.isArray(v) ? v : [v];
-      out["set-cookie"] = arr.map((c) => c.replace(/;\s*domain=[^;]+/gi, "").replace(/;\s*samesite=[^;]+/gi, "; SameSite=Lax").replace(/;\s*path=([^;]*)/gi, (_, p) => `; Path=/proxy/${targetOrigin}${p === "/" ? "" : p}`));
+      // Rewrite cookie domain/path so cookies are scoped to the proxy origin
+      out["set-cookie"] = arr.map((c) =>
+        c
+          .replace(/;\s*domain=[^;]+/gi, "")
+          .replace(/;\s*samesite=[^;]+/gi, "; SameSite=None; Secure")
+          .replace(/;\s*path=([^;]*)/gi, (_, p) => `; Path=/proxy/${targetOrigin}${p === "/" ? "" : p}`)
+      );
       continue;
     }
+
     if (l === "location") {
       try {
+        // Resolve the redirect target against the target origin (handles relative redirects)
         const abs = new URL(v, targetOrigin).href;
-        const cleaned = cleanProxyLeakage(abs, proxyOrigin);
-        out[k] = "/proxy/" + cleaned;
+        // Return an ABSOLUTE proxy URL so the browser always navigates to /proxy/...
+        out[k] = `${proxyOrigin}/proxy/${abs}`;
       } catch {
-        out[k] = "/proxy/" + v;
+        out[k] = `${proxyOrigin}/proxy/${v}`;
       }
       continue;
     }
+
     out[k] = v;
   }
-  out["access-control-allow-origin"] = "*";
+
+  // Allow framing and cross-origin requests from the proxy itself
+  out["access-control-allow-origin"]      = "*";
   out["access-control-allow-credentials"] = "true";
-  out["access-control-allow-methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD";
-  out["access-control-allow-headers"] = "*";
+  out["access-control-allow-methods"]     = "GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD";
+  out["access-control-allow-headers"]     = "*";
+  // Explicitly permit framing
+  out["x-frame-options"]                  = "ALLOWALL";
+
   return out;
 }
+
+// ─── Decompression ────────────────────────────────────────────────────────────
 
 async function decompress(pres) {
   return new Promise((resolve, reject) => {
     const enc = (pres.headers["content-encoding"] || "").toLowerCase();
     let stream = pres;
-    if (enc === "gzip") stream = pres.pipe(zlib.createGunzip());
+    if      (enc === "gzip")    stream = pres.pipe(zlib.createGunzip());
     else if (enc === "deflate") stream = pres.pipe(zlib.createInflate());
-    else if (enc === "br") stream = pres.pipe(zlib.createBrotliDecompress());
+    else if (enc === "br")      stream = pres.pipe(zlib.createBrotliDecompress());
     const chunks = [];
-    stream.on("data", (c) => chunks.push(c));
-    stream.on("end", () => resolve(Buffer.concat(chunks)));
+    stream.on("data",  (c) => chunks.push(c));
+    stream.on("end",   ()  => resolve(Buffer.concat(chunks)));
     stream.on("error", reject);
   });
 }
 
+// ─── Core proxy handler ───────────────────────────────────────────────────────
+
 async function proxyRequest(req, res, targetHref) {
-  const proxyOrigin = `https://${req.headers.host || "localhost"}`;
-  targetHref = cleanProxyLeakage(targetHref, proxyOrigin);
-  try {
-    const reqUrl = new URL(req.url, proxyOrigin);
-    let changed = false;
-    reqUrl.searchParams.forEach((v, k) => {
-      const cleaned = cleanProxyLeakage(v, proxyOrigin);
-      if (cleaned !== v) {
-        reqUrl.searchParams.set(k, cleaned);
-        changed = true;
-      }
-    });
-    if (changed) targetHref = targetHref.split("?")[0] + reqUrl.search;
-  } catch {}
+  // Derive the proxy's own absolute origin (used for absolute Location rewrites)
+  const proxyOrigin = `${req.headers["x-forwarded-proto"] || "https"}://${req.headers.host || "localhost"}`;
+
   let targetUrl;
   try {
     targetUrl = new URL(targetHref);
   } catch {
     return res.status(400).send("Bad target URL");
   }
-  if (targetUrl.protocol !== "http:" && targetUrl.protocol !== "https:") return res.status(400).send("Forbidden protocol");
-  const proto = targetUrl.protocol === "https:" ? https : http;
+
+  if (targetUrl.protocol !== "http:" && targetUrl.protocol !== "https:") {
+    return res.status(400).send("Forbidden protocol");
+  }
+
+  const proto     = targetUrl.protocol === "https:" ? https : http;
   const reqHeaders = buildReqHeaders(req.headers, targetUrl.host, targetUrl.origin);
+
+  // Collect request body
   const bodyChunks = [];
   req.on("data", (c) => bodyChunks.push(c));
   await new Promise((r) => req.on("end", r));
   const body = bodyChunks.length ? Buffer.concat(bodyChunks) : null;
   if (body) reqHeaders["content-length"] = String(body.length);
+
+  // Preflight passthrough
   if (req.method === "OPTIONS") {
-    res.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-methods": "*", "access-control-allow-headers": "*" });
+    res.writeHead(204, {
+      "access-control-allow-origin":  "*",
+      "access-control-allow-methods": "*",
+      "access-control-allow-headers": "*"
+    });
     return res.end();
   }
+
   return new Promise((resolve) => {
     const opts = {
-      hostname: targetUrl.hostname,
-      port: targetUrl.port || (targetUrl.protocol === "https:" ? 443 : 80),
-      path: targetUrl.pathname + targetUrl.search + targetUrl.hash,
-      method: req.method,
-      headers: reqHeaders,
-      timeout: 30000,
+      hostname:          targetUrl.hostname,
+      port:              targetUrl.port || (targetUrl.protocol === "https:" ? 443 : 80),
+      path:              targetUrl.pathname + targetUrl.search + targetUrl.hash,
+      method:            req.method,
+      headers:           reqHeaders,
+      timeout:           30000,
       rejectUnauthorized: false
     };
+
     const preq = proto.request(opts, async (pres) => {
-      const status = pres.statusCode;
+      const status     = pres.statusCode;
       const resHeaders = buildResHeaders(pres.headers, targetUrl.origin, proxyOrigin);
-      if ([301, 302, 303, 307, 308].includes(status) && pres.headers.location) {
+
+      // ── Redirects ──────────────────────────────────────────────────────────
+      // We convert all redirects into client-side navigations so the browser
+      // always ends up at a proxied URL.  We never forward the raw redirect
+      // because the Location header now contains an absolute proxy URL (set in
+      // buildResHeaders) that the browser can follow directly.
+      if ([301, 302, 303, 307, 308].includes(status) && resHeaders.location) {
         res.writeHead(status, resHeaders);
         res.end();
         pres.resume();
         return resolve();
       }
-      const ct = (pres.headers["content-type"] || "").toLowerCase();
+
+      const ct     = (pres.headers["content-type"] || "").toLowerCase();
       const isHTML = ct.includes("text/html");
-      const isCSS = ct.includes("text/css");
+      const isCSS  = ct.includes("text/css");
       const isText = isHTML || isCSS || ct.includes("javascript") || ct.includes("json") || ct.includes("xml") || ct.includes("svg");
+
       if (isText) {
-        const buf = await decompress(pres);
-        let text = buf.toString("utf-8");
-        if (isHTML) text = rewriteHTML(text, targetUrl.href, proxyOrigin);
-        else if (isCSS) text = rewriteCSS(text, targetUrl.href);
+        const buf  = await decompress(pres);
+        let   text = buf.toString("utf-8");
+        if      (isHTML) text = rewriteHTML(text, targetUrl.href, proxyOrigin);
+        else if (isCSS)  text = rewriteCSS(text, targetUrl.href);
         const out = Buffer.from(text, "utf-8");
         resHeaders["content-length"] = String(out.length);
         res.writeHead(status, resHeaders);
@@ -469,30 +735,35 @@ async function proxyRequest(req, res, targetHref) {
       }
       resolve();
     });
-    preq.on("error", () => { if (!res.headersSent) res.status(502).send("Proxy error"); resolve(); });
+
+    preq.on("error",   () => { if (!res.headersSent) res.status(502).send("Proxy error");    resolve(); });
     preq.on("timeout", () => { preq.destroy(); if (!res.headersSent) res.status(504).send("Gateway timeout"); resolve(); });
     if (body) preq.write(body);
     preq.end();
   });
 }
 
+// ─── Static page generators ───────────────────────────────────────────────────
+
 function loginPage() {
-  return `<!DOCTYPE html><html><head><title>VexaCloud | Login</title><link rel="icon" href="https://vexacloud-assets.github.io/images/favicon.png"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script>(function(){function sc(n,v,d){var e=new Date();e.setTime(e.getTime()+d*864e5);document.cookie=n+'='+v+'; expires='+e.toUTCString()+'; path=/; SameSite=Lax';}function gc(n){var m=document.cookie.match(new RegExp('(^| )'+n+'=([^;]+)'));return m?m[2]:null;}var uid=gc('userID');if(!uid){uid=String(100000+Math.floor(Math.random()*900000));sc('userID',uid,365);}var desired='/'+uid+'/';fetch('/banned/'+uid+'.html',{method:'HEAD',cache:'no-store',redirect:'manual'}).then(function(r){if(r.ok&&r.type==='basic'&&!r.redirected)window.location.replace('/banned/'+uid+'.html');else if(window.location.pathname!==desired)history.replaceState(null,'',desired);}).catch(function(){if(window.location.pathname!==desired)history.replaceState(null,'',desired);});})();</script><style>*{box-sizing:border-box;margin:0;padding:0}#ov{position:fixed;inset:0;background:#0b1020;z-index:2147483647;display:flex;justify-content:center;align-items:center;font-family:Arial,sans-serif;color:#f5f5f5;overflow:auto}#ld{display:flex;flex-direction:column;align-items:center;gap:20px}.lt{font-size:24px;font-weight:700;color:#4f8cff;letter-spacing:2px;text-transform:uppercase}.sp{width:44px;height:44px;border:4px solid #1e2a45;border-top-color:#4f8cff;border-radius:50%;animation:spin .8s linear infinite}.ls{font-size:14px;color:#556;letter-spacing:1px}#bx{display:none;width:100%}.co{background:#151a2b;padding:24px;border-radius:8px;width:100%;max-width:420px;box-shadow:0 0 20px rgba(0,0,0,.4);margin:20px auto}h1{text-align:center;margin-bottom:16px;font-size:20px}.tabs{display:flex;margin-bottom:16px;border-bottom:1px solid #333}.tab{flex:1;text-align:center;padding:8px 0;cursor:pointer;border-bottom:2px solid transparent;color:#aaa;user-select:none}.tab.active{border-bottom-color:#4f8cff;color:#fff;font-weight:700}.tc{display:none}.tc.active{display:block}label{display:block;margin:10px 0 4px;font-size:14px}input{width:100%;padding:8px;border-radius:4px;border:1px solid #333;background:#0f1422;color:#f5f5f5;font-size:14px}button{margin-top:16px;width:100%;padding:10px;border:none;border-radius:4px;background:#4f8cff;color:#fff;font-size:15px;cursor:pointer}button:hover{background:#3a6fd1}.msg{margin-top:10px;font-size:14px;min-height:18px}.err{color:#ff6b6b}.ok{color:#4cd964}.aux-actions{margin-top:16px;display:flex;flex-direction:column;gap:8px}.aux-actions a{display:block;text-align:center;padding:8px 10px;border-radius:4px;font-size:14px;text-decoration:none}.aux-primary{background:#222a3f;color:#fff;border:1px solid #3a6fd1}.aux-primary:hover{background:#1b2235}.aux-secondary{background:transparent;color:#9aa0b5;border:1px solid #444}.aux-secondary:hover{background:#111522}@keyframes spin{to{transform:rotate(360deg)}}</style></head><body><div id="ov"><div id="ld"><div class="lt">VexaCloud</div><div class="sp"></div><div class="ls">Loading secure session…</div></div><div id="bx"><div class="co"><h1>VexaCloud Login</h1><div class="tabs"><div class="tab" data-tab="su">Create Account</div><div class="tab active" data-tab="li">Sign In</div></div><div id="su" class="tc"><label>Username</label><input type="text" id="su-u" autocomplete="username"><label>Password</label><input type="password" id="su-p" autocomplete="new-password"><button id="su-b">Create Account</button><div id="su-m" class="msg"></div></div><div id="li" class="tc active"><label>Username</label><input type="text" id="li-u" autocomplete="username"><label>Password</label><input type="password" id="li-p" autocomplete="current-password"><button id="li-b">Sign In</button><div id="li-m" class="msg"></div><div class="aux-actions"><a class="aux-primary" href="/auth/change-device">Request Device Change</a><a class="aux-secondary" href="/auth/change-password">Change Password</a></div></div></div></div></div><script>document.querySelectorAll('.tab').forEach(function(t){t.addEventListener('click',function(){document.querySelectorAll('.tab,.tc').forEach(function(e){e.classList.remove('active');});t.classList.add('active');document.getElementById(t.dataset.tab).classList.add('active');});});async function post(url,body,m){m.textContent='';m.className='msg';try{var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});var d=await r.json();if(!r.ok){m.textContent=d.error||'Request failed.';m.className='msg err';return null;}return d;}catch(e){m.textContent='Network error. Please try again.';m.className='msg err';return null;}}document.getElementById('su-b').onclick=async function(){var m=document.getElementById('su-m');var u=document.getElementById('su-u').value.trim();var p=document.getElementById('su-p').value;if(!u||!p){m.textContent='Please enter a username and password.';m.className='msg err';return;}var d=await post('/__auth/signup',{username:u,password:p},m);if(d){m.textContent=d.message||'Account created.';m.className='msg ok';}};document.getElementById('li-b').onclick=async function(){var m=document.getElementById('li-m');var u=document.getElementById('li-u').value.trim();var p=document.getElementById('li-p').value;if(!u||!p){m.textContent='Please enter a username and password.';m.className='msg err';return;}var d=await post('/__auth/login',{username:u,password:p},m);if(d){m.textContent='Signing you in…';m.className='msg ok';if(d.redirect){window.location=d.redirect;}else{setTimeout(function(){location.reload();},500);}}};window.addEventListener('load',function(){document.getElementById('ld').style.display='none';document.getElementById('bx').style.display='block';});</script></body></html>`;
+  return `<!DOCTYPE html><html><head><title>VexaCloud | Login</title><link rel="icon" href="https://vexacloud-assets.github.io/images/favicon.png"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script>(function(){function sc(n,v,d){var e=new Date();e.setTime(e.getTime()+d*864e5);document.cookie=n+'='+v+'; expires='+e.toUTCString()+'; path=/; SameSite=Lax';}function gc(n){var m=document.cookie.match(new RegExp('(^| )'+n+'=([^;]+)'));return m?m[2]:null;}var uid=gc('userID');if(!uid){uid=String(100000+Math.floor(Math.random()*900000));sc('userID',uid,365);}var desired='/'+uid+'/';fetch('/banned/'+uid+'.html',{method:'HEAD',cache:'no-store',redirect:'manual'}).then(function(r){if(r.ok&&r.type==='basic'&&!r.redirected)window.location.replace('/banned/'+uid+'.html');else if(window.location.pathname!==desired)history.replaceState(null,'',desired);}).catch(function(){if(window.location.pathname!==desired)history.replaceState(null,'',desired);});})();<\/script><style>*{box-sizing:border-box;margin:0;padding:0}#ov{position:fixed;inset:0;background:#0b1020;z-index:2147483647;display:flex;justify-content:center;align-items:center;font-family:Arial,sans-serif;color:#f5f5f5;overflow:auto}#ld{display:flex;flex-direction:column;align-items:center;gap:20px}.lt{font-size:24px;font-weight:700;color:#4f8cff;letter-spacing:2px;text-transform:uppercase}.sp{width:44px;height:44px;border:4px solid #1e2a45;border-top-color:#4f8cff;border-radius:50%;animation:spin .8s linear infinite}.ls{font-size:14px;color:#556;letter-spacing:1px}#bx{display:none;width:100%}.co{background:#151a2b;padding:24px;border-radius:8px;width:100%;max-width:420px;box-shadow:0 0 20px rgba(0,0,0,.4);margin:20px auto}h1{text-align:center;margin-bottom:16px;font-size:20px}.tabs{display:flex;margin-bottom:16px;border-bottom:1px solid #333}.tab{flex:1;text-align:center;padding:8px 0;cursor:pointer;border-bottom:2px solid transparent;color:#aaa;user-select:none}.tab.active{border-bottom-color:#4f8cff;color:#fff;font-weight:700}.tc{display:none}.tc.active{display:block}label{display:block;margin:10px 0 4px;font-size:14px}input{width:100%;padding:8px;border-radius:4px;border:1px solid #333;background:#0f1422;color:#f5f5f5;font-size:14px}button{margin-top:16px;width:100%;padding:10px;border:none;border-radius:4px;background:#4f8cff;color:#fff;font-size:15px;cursor:pointer}button:hover{background:#3a6fd1}.msg{margin-top:10px;font-size:14px;min-height:18px}.err{color:#ff6b6b}.ok{color:#4cd964}.aux-actions{margin-top:16px;display:flex;flex-direction:column;gap:8px}.aux-actions a{display:block;text-align:center;padding:8px 10px;border-radius:4px;font-size:14px;text-decoration:none}.aux-primary{background:#222a3f;color:#fff;border:1px solid #3a6fd1}.aux-primary:hover{background:#1b2235}.aux-secondary{background:transparent;color:#9aa0b5;border:1px solid #444}.aux-secondary:hover{background:#111522}@keyframes spin{to{transform:rotate(360deg)}}</style></head><body><div id="ov"><div id="ld"><div class="lt">VexaCloud</div><div class="sp"></div><div class="ls">Loading secure session\u2026</div></div><div id="bx"><div class="co"><h1>VexaCloud Login</h1><div class="tabs"><div class="tab" data-tab="su">Create Account</div><div class="tab active" data-tab="li">Sign In</div></div><div id="su" class="tc"><label>Username</label><input type="text" id="su-u" autocomplete="username"><label>Password</label><input type="password" id="su-p" autocomplete="new-password"><button id="su-b">Create Account</button><div id="su-m" class="msg"></div></div><div id="li" class="tc active"><label>Username</label><input type="text" id="li-u" autocomplete="username"><label>Password</label><input type="password" id="li-p" autocomplete="current-password"><button id="li-b">Sign In</button><div id="li-m" class="msg"></div><div class="aux-actions"><a class="aux-primary" href="/auth/change-device">Request Device Change</a><a class="aux-secondary" href="/auth/change-password">Change Password</a></div></div></div></div></div><script>document.querySelectorAll('.tab').forEach(function(t){t.addEventListener('click',function(){document.querySelectorAll('.tab,.tc').forEach(function(e){e.classList.remove('active');});t.classList.add('active');document.getElementById(t.dataset.tab).classList.add('active');});});async function post(url,body,m){m.textContent='';m.className='msg';try{var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});var d=await r.json();if(!r.ok){m.textContent=d.error||'Request failed.';m.className='msg err';return null;}return d;}catch(e){m.textContent='Network error. Please try again.';m.className='msg err';return null;}}document.getElementById('su-b').onclick=async function(){var m=document.getElementById('su-m');var u=document.getElementById('su-u').value.trim();var p=document.getElementById('su-p').value;if(!u||!p){m.textContent='Please enter a username and password.';m.className='msg err';return;}var d=await post('/__auth/signup',{username:u,password:p},m);if(d){m.textContent=d.message||'Account created.';m.className='msg ok';}};document.getElementById('li-b').onclick=async function(){var m=document.getElementById('li-m');var u=document.getElementById('li-u').value.trim();var p=document.getElementById('li-p').value;if(!u||!p){m.textContent='Please enter a username and password.';m.className='msg err';return;}var d=await post('/__auth/login',{username:u,password:p},m);if(d){m.textContent='Signing you in\u2026';m.className='msg ok';if(d.redirect){window.location=d.redirect;}else{setTimeout(function(){location.reload();},500);}}};window.addEventListener('load',function(){document.getElementById('ld').style.display='none';document.getElementById('bx').style.display='block';});<\/script></body></html>`;
 }
 
 function changeDevicePage() {
-  return `<!DOCTYPE html><html><head><title>VexaCloud | Request Device Change</title><link rel="icon" href="https://vexacloud-assets.github.io/images/favicon.png"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:Arial,sans-serif;background:#0b1020;color:#f5f5f5;display:flex;justify-content:center;align-items:center;min-height:100vh}.card{background:#151a2b;padding:24px;border-radius:8px;width:100%;max-width:420px;box-shadow:0 0 20px rgba(0,0,0,.4)}h1{font-size:20px;margin-bottom:8px}p{font-size:14px;color:#9aa0b5;margin-bottom:16px}label{display:block;margin:10px 0 4px;font-size:14px}input{width:100%;padding:8px;border-radius:4px;border:1px solid #333;background:#0f1422;color:#f5f5f5;font-size:14px}button{margin-top:16px;width:100%;padding:10px;border:none;border-radius:4px;background:#4f8cff;color:#fff;font-size:15px;cursor:pointer}button:hover{background:#3a6fd1}.msg{margin-top:10px;font-size:14px;min-height:18px}.err{color:#ff6b6b}.ok{color:#4cd964}a.back{display:inline-block;margin-top:12px;font-size:13px;color:#9aa0b5;text-decoration:none}a.back:hover{color:#fff}</style></head><body><div class="card"><h1>Request Device Change</h1><p>This will submit your current device (your userID) for approval.</p><label>Username</label><input type="text" id="cd-u" autocomplete="username"><button id="cd-b">Submit Device Change Request</button><div id="cd-m" class="msg"></div><a class="back" href="/">← Back to login</a></div><script>async function post(url,body,m){m.textContent='';m.className='msg';try{var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});var d=await r.json();if(!r.ok){m.textContent=d.error||'Request failed.';m.className='msg err';return null;}return d;}catch(e){m.textContent='Network error. Please try again.';m.className='msg err';return null;}}document.getElementById('cd-b').onclick=async function(){var m=document.getElementById('cd-m');var u=document.getElementById('cd-u').value.trim();if(!u){m.textContent='Please enter your username.';m.className='msg err';return;}var d=await post('/__auth/change-device',{username:u},m);if(d){m.textContent=d.message||'Your request has been submitted.';m.className='msg ok';}}</script></body></html>`;
+  return `<!DOCTYPE html><html><head><title>VexaCloud | Request Device Change</title><link rel="icon" href="https://vexacloud-assets.github.io/images/favicon.png"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:Arial,sans-serif;background:#0b1020;color:#f5f5f5;display:flex;justify-content:center;align-items:center;min-height:100vh}.card{background:#151a2b;padding:24px;border-radius:8px;width:100%;max-width:420px;box-shadow:0 0 20px rgba(0,0,0,.4)}h1{font-size:20px;margin-bottom:8px}p{font-size:14px;color:#9aa0b5;margin-bottom:16px}label{display:block;margin:10px 0 4px;font-size:14px}input{width:100%;padding:8px;border-radius:4px;border:1px solid #333;background:#0f1422;color:#f5f5f5;font-size:14px}button{margin-top:16px;width:100%;padding:10px;border:none;border-radius:4px;background:#4f8cff;color:#fff;font-size:15px;cursor:pointer}button:hover{background:#3a6fd1}.msg{margin-top:10px;font-size:14px;min-height:18px}.err{color:#ff6b6b}.ok{color:#4cd964}a.back{display:inline-block;margin-top:12px;font-size:13px;color:#9aa0b5;text-decoration:none}a.back:hover{color:#fff}</style></head><body><div class="card"><h1>Request Device Change</h1><p>This will submit your current device (your userID) for approval.</p><label>Username</label><input type="text" id="cd-u" autocomplete="username"><button id="cd-b">Submit Device Change Request</button><div id="cd-m" class="msg"></div><a class="back" href="/">\u2190 Back to login</a></div><script>async function post(url,body,m){m.textContent='';m.className='msg';try{var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});var d=await r.json();if(!r.ok){m.textContent=d.error||'Request failed.';m.className='msg err';return null;}return d;}catch(e){m.textContent='Network error. Please try again.';m.className='msg err';return null;}}document.getElementById('cd-b').onclick=async function(){var m=document.getElementById('cd-m');var u=document.getElementById('cd-u').value.trim();if(!u){m.textContent='Please enter your username.';m.className='msg err';return;}var d=await post('/__auth/change-device',{username:u},m);if(d){m.textContent=d.message||'Your request has been submitted.';m.className='msg ok';}}<\/script></body></html>`;
 }
 
 function changePasswordPage() {
-  return `<!DOCTYPE html><html><head><title>VexaCloud | Change Password</title><link rel="icon" href="https://vexacloud-assets.github.io/images/favicon.png"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:Arial,sans-serif;background:#0b1020;color:#f5f5f5;display:flex;justify-content:center;align-items:center;min-height:100vh}.card{background:#151a2b;padding:24px;border-radius:8px;width:100%;max-width:420px;box-shadow:0 0 20px rgba(0,0,0,.4)}h1{font-size:20px;margin-bottom:8px}p{font-size:14px;color:#9aa0b5;margin-bottom:16px}label{display:block;margin:10px 0 4px;font-size:14px}input{width:100%;padding:8px;border-radius:4px;border:1px solid #333;background:#0f1422;color:#f5f5f5;font-size:14px}button{margin-top:16px;width:100%;padding:10px;border:none;border-radius:4px;background:#4f8cff;color:#fff;font-size:15px;cursor:pointer}button:hover{background:#3a6fd1}.msg{margin-top:10px;font-size:14px;min-height:18px}.err{color:#ff6b6b}.ok{color:#4cd964}a.back{display:inline-block;margin-top:12px;font-size:13px;color:#9aa0b5;text-decoration:none}a.back:hover{color:#fff}</style></head><body><div class="card"><h1>Change Password</h1><p>Enter your username, current password, and new password to update your account.</p><label>Username</label><input type="text" id="cp-u" autocomplete="username"><label>Current Password</label><input type="password" id="cp-c" autocomplete="current-password"><label>New Password</label><input type="password" id="cp-n" autocomplete="new-password"><button id="cp-b">Update Password</button><div id="cp-m" class="msg"></div><a class="back" href="/">← Back to login</a></div><script>async function post(url,body,m){m.textContent='';m.className='msg';try{var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});var d=await r.json();if(!r.ok){m.textContent=d.error||'Request failed.';m.className='msg err';return null;}return d;}catch(e){m.textContent='Network error. Please try again.';m.className='msg err';return null;}}document.getElementById('cp-b').onclick=async function(){var m=document.getElementById('cp-m');var u=document.getElementById('cp-u').value.trim();var c=document.getElementById('cp-c').value;var n=document.getElementById('cp-n').value;if(!u||!c||!n){m.textContent='Please fill in all fields.';m.className='msg err';return;}var d=await post('/__auth/change-password',{username:u,currentPassword:c,newPassword:n},m);if(d){m.textContent=d.message||'Your password has been updated.';m.className='msg ok';}}</script></body></html>`;
+  return `<!DOCTYPE html><html><head><title>VexaCloud | Change Password</title><link rel="icon" href="https://vexacloud-assets.github.io/images/favicon.png"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:Arial,sans-serif;background:#0b1020;color:#f5f5f5;display:flex;justify-content:center;align-items:center;min-height:100vh}.card{background:#151a2b;padding:24px;border-radius:8px;width:100%;max-width:420px;box-shadow:0 0 20px rgba(0,0,0,.4)}h1{font-size:20px;margin-bottom:8px}p{font-size:14px;color:#9aa0b5;margin-bottom:16px}label{display:block;margin:10px 0 4px;font-size:14px}input{width:100%;padding:8px;border-radius:4px;border:1px solid #333;background:#0f1422;color:#f5f5f5;font-size:14px}button{margin-top:16px;width:100%;padding:10px;border:none;border-radius:4px;background:#4f8cff;color:#fff;font-size:15px;cursor:pointer}button:hover{background:#3a6fd1}.msg{margin-top:10px;font-size:14px;min-height:18px}.err{color:#ff6b6b}.ok{color:#4cd964}a.back{display:inline-block;margin-top:12px;font-size:13px;color:#9aa0b5;text-decoration:none}a.back:hover{color:#fff}</style></head><body><div class="card"><h1>Change Password</h1><p>Enter your username, current password, and new password to update your account.</p><label>Username</label><input type="text" id="cp-u" autocomplete="username"><label>Current Password</label><input type="password" id="cp-c" autocomplete="current-password"><label>New Password</label><input type="password" id="cp-n" autocomplete="new-password"><button id="cp-b">Update Password</button><div id="cp-m" class="msg"></div><a class="back" href="/">\u2190 Back to login</a></div><script>async function post(url,body,m){m.textContent='';m.className='msg';try{var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});var d=await r.json();if(!r.ok){m.textContent=d.error||'Request failed.';m.className='msg err';return null;}return d;}catch(e){m.textContent='Network error. Please try again.';m.className='msg err';return null;}}document.getElementById('cp-b').onclick=async function(){var m=document.getElementById('cp-m');var u=document.getElementById('cp-u').value.trim();var c=document.getElementById('cp-c').value;var n=document.getElementById('cp-n').value;if(!u||!c||!n){m.textContent='Please fill in all fields.';m.className='msg err';return;}var d=await post('/__auth/change-password',{username:u,currentPassword:c,newPassword:n},m);if(d){m.textContent=d.message||'Your password has been updated.';m.className='msg ok';}}<\/script></body></html>`;
 }
+
+// ─── Auth routes ──────────────────────────────────────────────────────────────
 
 app.post("/__auth/signup", async (req, res) => {
   try {
     const { username, password } = req.body || {};
     if (!username || !password) return res.status(400).json({ error: "Missing username or password." });
-    const email = `${username}@vexacloud.dev`;
+    const email    = `${username}@vexacloud.dev`;
     const deviceId = String(assignUserID(req, res));
     const { status: sStatus, data: sData } = await sb(`${SUPABASE_URL}/auth/v1/signup`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` }, body: JSON.stringify({ email, password }) });
     if (sStatus !== 200) {
@@ -501,23 +772,18 @@ app.post("/__auth/signup", async (req, res) => {
     }
     const userId = sData.user?.id;
     if (!userId) return res.status(400).json({ error: "Signup failed: no user ID returned." });
-
     const payload = { id: userId, username: username.trim(), role: "user", allowed_user_ids: [deviceId] };
-
     const { status: iStatus, data: iData } = await sb(`${SUPABASE_URL}/rest/v1/profiles_sensitive`, { method: "POST", headers: privateWriteHeaders("return=representation"), body: JSON.stringify(payload) });
-
     if (iStatus === 409) {
       const { status: uStatus } = await sb(`${SUPABASE_URL}/rest/v1/profiles_sensitive?id=eq.${userId}`, { method: "PATCH", headers: privateWriteHeaders("return=minimal"), body: JSON.stringify({ username: username.trim(), allowed_user_ids: [deviceId] }) });
       if (uStatus >= 200 && uStatus < 300) {
         return res.json({ ok: true, message: "Account created. An admin must approve your account before you can sign in." });
       }
     }
-
     if (iStatus < 200 || iStatus >= 300) {
       console.error("Profile insert/update failed:", iStatus, iData);
       return res.status(400).json({ error: "Could not create user profile." });
     }
-
     return res.json({ ok: true, message: "Account created. An admin must approve your account before you can sign in." });
   } catch (err) {
     console.error("SIGNUP ERROR:", err);
@@ -529,14 +795,14 @@ app.post("/__auth/login", async (req, res) => {
   try {
     const { username, password } = req.body || {};
     if (!username || !password) return res.status(400).json({ error: "Username and password required." });
-    const email = `${username}@vexacloud.dev`;
+    const email    = `${username}@vexacloud.dev`;
     const deviceId = String(assignUserID(req, res));
     const { status: lStatus, data: lData } = await sb(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` }, body: JSON.stringify({ email, password }) });
     if (lStatus !== 200) {
       const msg = lData?.msg || lData?.error_description || "Incorrect username or password.";
       return res.status(401).json({ error: msg });
     }
-    const userId = lData.user?.id;
+    const userId      = lData.user?.id;
     const accessToken = lData.access_token;
     if (!userId || !accessToken) return res.status(401).json({ error: "Login failed: incomplete response from auth." });
     const { role, allowed_user_ids } = await fetchRoleAndAllowed(userId);
@@ -563,9 +829,9 @@ app.post("/__auth/change-device", async (req, res) => {
     const deviceId = String(assignUserID(req, res));
     const { status: pStatus, data: pData } = await sb(`${SUPABASE_URL}/rest/v1/profiles_sensitive?username=eq.${encodeURIComponent(username)}&select=id,role,requested_user_ids&limit=1`, { headers: privateReadHeaders() });
     if (pStatus !== 200 || !Array.isArray(pData) || !pData[0]) return res.status(404).json({ error: "User not found." });
-    const row = pData[0];
+    const row    = pData[0];
     const userId = row.id;
-    const role = row.role || "user";
+    const role   = row.role || "user";
     if (role !== "admin" && role !== "superadmin") return res.status(403).json({ error: "Your account is not approved yet." });
     let newRequested = row.requested_user_ids || [];
     if (!Array.isArray(newRequested)) newRequested = [];
@@ -602,6 +868,8 @@ app.post("/__auth/change-password", async (req, res) => {
   }
 });
 
+// ─── Special routes ───────────────────────────────────────────────────────────
+
 app.get("/proxy-sw.js", (req, res) => {
   const session = getSession(req, res);
   if (!session) return res.status(401).send(loginPage());
@@ -611,15 +879,8 @@ app.get("/proxy-sw.js", (req, res) => {
   res.send(SERVICE_WORKER_JS);
 });
 
-app.get("/auth/change-device", (req, res) => {
-  res.set("Content-Type", "text/html; charset=UTF-8");
-  res.send(changeDevicePage());
-});
-
-app.get("/auth/change-password", (req, res) => {
-  res.set("Content-Type", "text/html; charset=UTF-8");
-  res.send(changePasswordPage());
-});
+app.get("/auth/change-device",  (req, res) => { res.set("Content-Type", "text/html; charset=UTF-8"); res.send(changeDevicePage());  });
+app.get("/auth/change-password", (req, res) => { res.set("Content-Type", "text/html; charset=UTF-8"); res.send(changePasswordPage()); });
 
 app.get("/banned/:uid.html", async (req, res) => {
   const c = await checkBan(req.params.uid);
@@ -635,44 +896,59 @@ app.use("/admin", async (req, res, next) => {
   next();
 });
 
+// ─── Proxy route ──────────────────────────────────────────────────────────────
+
 app.use("/proxy/*", async (req, res) => {
   const session = getSession(req, res);
   if (!session) return res.status(401).send(loginPage());
-  let raw = decodeURIComponent(req.originalUrl.slice("/proxy/".length));
-  if (!raw.startsWith("http://") && !raw.startsWith("https://")) raw = "https://" + raw.replace(/^\/+/, "");
+
+  // Extract the target URL from the path, handling both encoded and raw forms
+  let raw = req.params[0] || "";
+  // Also grab any query string the express router stripped
+  const qs = req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?")) : "";
+  if (!raw.startsWith("http://") && !raw.startsWith("https://")) {
+    raw = "https://" + raw.replace(/^\/+/, "");
+  }
+  // Re-attach query string if not already present
+  if (qs && !raw.includes("?")) raw = raw + qs;
+
   await proxyRequest(req, res, raw);
 });
 
+// ─── Static file / SPA fallback ───────────────────────────────────────────────
+
 app.use(async (req, res) => {
   const userId = assignUserID(req, res);
-  const ban = await checkBan(userId);
+  const ban    = await checkBan(userId);
   if (ban) return res.send(ban);
+
   const session = getSession(req, res);
   if (!session) return res.send(loginPage());
+
   const assetKey = (() => {
     const p = req.path;
     if (p === "/" || p === "") return `${userId}/index.html`;
-    if (p.endsWith("/")) return p.slice(1) + "index.html";
+    if (p.endsWith("/"))       return p.slice(1) + "index.html";
     return p.slice(1);
   })();
+
   const assetPath = path.resolve(STATIC_ROOT, assetKey);
   if (isForbidden(assetPath)) return res.status(403).send(forbiddenPage());
+
   try {
     await fs.access(assetPath);
     const mime = getMime(assetKey);
     res.set("Content-Type", mime);
     if (mime.startsWith("text/html") || mime.startsWith("text/css")) {
-      const content = await fs.readFile(assetPath, "utf-8");
-      res.send(content);
+      res.send(await fs.readFile(assetPath, "utf-8"));
     } else {
       res.sendFile(assetPath);
     }
   } catch {
     try {
-      const ui = path.join(STATIC_ROOT, `${userId}/index.html`);
       let content;
       try {
-        content = await fs.readFile(ui, "utf-8");
+        content = await fs.readFile(path.join(STATIC_ROOT, `${userId}/index.html`), "utf-8");
       } catch {
         content = await fs.readFile(path.join(STATIC_ROOT, "index.html"), "utf-8");
       }
@@ -683,6 +959,8 @@ app.use(async (req, res) => {
     }
   }
 });
+
+// ─── Start ────────────────────────────────────────────────────────────────────
 
 app.listen(PORT, () =>
   console.log(`VexaCloud server running on http://localhost:${PORT}`)
