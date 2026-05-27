@@ -20,9 +20,8 @@
 
 ### Setup
  Run the following commands on your servers terminal
-   - npm install
-   - npm install dotenv
-   - npm install node-fetch@3
+   - npm install or pnpm install
+   - npm install dotenv or pnpm add dotenv
    - node server.js
 
 ---

@@ -1,0 +1,647 @@
+<html lang="en">
+<head>
+<link rel="icon" href="https://vexacloud.github.io/images/favicon.png">
+<meta charset="UTF-8">
+<title>Hacker114 DB</title>
+<script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+<style>
+  :root {
+    --glass-bg: rgba(255,255,255,0.12);
+    --glass-border: rgba(255,255,255,0.25);
+    --text: #f5f5f7;
+    --text-soft: #a1a1aa;
+    --accent: #34c759;
+    --radius-lg: 18px;
+    --radius-md: 12px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #000;
+    overflow: hidden;
+  }
+  body::before {
+    content: "";
+    position: fixed;
+    inset: -40px;
+    background: url("https://vexacloud.github.io/images/22973.gif") center/cover no-repeat;
+    filter: blur(18px) brightness(0.6);
+    transform: scale(1.05);
+    z-index: -2;
+  }
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: radial-gradient(circle at top, rgba(0,0,0,0.3), rgba(0,0,0,0.9));
+    z-index: -1;
+  }
+  .frame {
+    width: min(1200px, 100vw - 32px);
+    height: min(720px, 100vh - 32px);
+    border-radius: 24px;
+    border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(0,0,0,0.35);
+    backdrop-filter: blur(26px);
+    box-shadow: 0 30px 80px rgba(0,0,0,0.8);
+    display: grid;
+    grid-template-columns: 320px minmax(0,1fr);
+    overflow: hidden;
+  }
+  .sidebar {
+    padding: 18px 18px 14px;
+    border-right: 1px solid rgba(255,255,255,0.16);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 4px;
+  }
+  .brand-logo {
+    width: 32px;
+    height: 32px;
+    border-radius: 12px;
+    padding: 2px;
+    background: rgba(255,255,255,0.18);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 10px 24px rgba(0,0,0,0.7);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .brand-logo img {
+    width: 100%;
+    height: 100%;
+    border-radius: 10px;
+    object-fit: cover;
+  }
+  .brand-title {
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .brand-sub {
+    font-size: 11px;
+    color: var(--text-soft);
+  }
+  .card {
+    background: var(--glass-bg);
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--glass-border);
+    backdrop-filter: blur(20px);
+    padding: 12px 12px 10px;
+  }
+  .card-title {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    color: var(--text-soft);
+    margin-bottom: 8px;
+  }
+  label {
+    font-size: 11px;
+    color: var(--text-soft);
+    margin-bottom: 4px;
+    display: block;
+  }
+  input, select, textarea {
+    width: 100%;
+    padding: 7px 9px;
+    border-radius: var(--radius-md);
+    border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(15,15,15,0.7);
+    color: var(--text);
+    font-size: 12px;
+    outline: none;
+  }
+  input::placeholder, textarea::placeholder {
+    color: #71717a;
+  }
+  textarea {
+    resize: vertical;
+    min-height: 60px;
+  }
+  input:focus, select:focus, textarea:focus {
+    border-color: rgba(52,199,89,0.8);
+    box-shadow: 0 0 0 1px rgba(52,199,89,0.6);
+  }
+  button {
+    width: 100%;
+    margin-top: 8px;
+    padding: 8px 10px;
+    border-radius: 999px;
+    border: none;
+    background: linear-gradient(135deg, #34c759, #2bb24f);
+    color: #021b0b;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    cursor: pointer;
+    box-shadow: 0 16px 40px rgba(0,0,0,0.8);
+  }
+  button:hover { filter: brightness(1.05); }
+  button:disabled { opacity: 0.6; box-shadow: none; cursor: default; }
+  .main {
+    padding: 16px 16px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .main-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+  .main-title {
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .main-sub {
+    font-size: 12px;
+    color: var(--text-soft);
+  }
+  .status {
+    font-size: 11px;
+    color: var(--text-soft);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: #52525b;
+  }
+  .status-dot.ok {
+    background: var(--accent);
+    box-shadow: 0 0 0 4px rgba(52,199,89,0.35);
+  }
+  .panel {
+    flex: 1;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--glass-border);
+    background: rgba(255,255,255,0.08);
+    backdrop-filter: blur(20px);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .panel-toolbar {
+    padding: 8px 10px;
+    border-bottom: 1px solid rgba(255,255,255,0.18);
+    font-size: 11px;
+    color: var(--text-soft);
+    display: flex;
+    justify-content: space-between;
+  }
+  .badge {
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.35);
+    font-size: 10px;
+  }
+  .badge-accent {
+    border-color: rgba(52,199,89,0.8);
+    color: #e5ffe9;
+  }
+  .panel-inner {
+    flex: 1;
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .open-tables-btn {
+    font-size: 15px;
+    padding: 14px 32px;
+    width: 180px;
+    background: linear-gradient(135deg, #34c759, #2bb24f);
+    color: #021b0b;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.6);
+    border: none;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  .open-tables-btn:hover {
+    filter: brightness(1.1);
+  }
+  .open-tables-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.7);
+    backdrop-filter: blur(8px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+  }
+  .modal.show {
+    display: flex;
+  }
+  .modal-content {
+    width: 90%;
+    max-width: 1200px;
+    max-height: 90vh;
+    background: rgba(20,20,20,0.95);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-lg);
+    backdrop-filter: blur(20px);
+    box-shadow: 0 20px 60px rgba(0,0,0,0.7);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .modal-header {
+    padding: 14px 18px;
+    border-bottom: 1px solid rgba(255,255,255,0.16);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .modal-title {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .modal-close {
+    background: none;
+    border: none;
+    color: var(--text-soft);
+    font-size: 24px;
+    cursor: pointer;
+  }
+  .modal-body {
+    flex: 1;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 20px;
+  }
+  .modal-table-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 12px;
+  }
+  .modal-table-item {
+    padding: 12px 14px;
+    border-radius: var(--radius-md);
+    background: rgba(30,30,30,0.8);
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    font-size: 13px;
+  }
+  .modal-table-item:hover {
+    background: rgba(40,40,40,0.9);
+    border-color: rgba(52,199,89,0.4);
+  }
+  .data-table-wrapper {
+    overflow-x: auto;
+    margin: 0 -4px;
+  }
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    table-layout: auto;
+    min-width: 600px; /* prevents extreme shrinking when few columns */
+  }
+  th, td {
+    padding: 10px 14px;
+    border-bottom: 1px solid rgba(255,255,255,0.16);
+    text-align: left;
+    vertical-align: top;
+    word-break: break-word;
+    overflow-wrap: break-word;
+  }
+  th {
+    font-size: 12px;
+    color: var(--text-soft);
+    position: sticky;
+    top: 0;
+    background: rgba(10,10,10,0.92);
+    backdrop-filter: blur(18px);
+    z-index: 2;
+  }
+  .empty {
+    padding: 40px 20px;
+    font-size: 14px;
+    color: var(--text-soft);
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+<div class="frame">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">
+        <img src="https://vexacloud.github.io/images/favicon.png" alt="Hacker114">
+      </div>
+      <div>
+        <div class="brand-title">VexaCloud</div>
+        <div class="brand-sub">DB viewer | Hacker114</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Connection</div>
+      <label for="provider">Provider</label>
+      <select id="provider">
+        <option value="supabase">Supabase</option>
+        <option value="rest">Generic REST JSON</option>
+      </select>
+      <div id="supabaseFields">
+        <label for="sbUrl">Supabase URL</label>
+        <input id="sbUrl" placeholder="https://project.supabase.co">
+        <label for="sbKey">Supabase key</label>
+        <input id="sbKey" placeholder="Paste anon / no‑RLS / service key">
+        <label for="sbMode">Table detection</label>
+        <select id="sbMode">
+          <option value="auto_rest">Auto via REST metadata</option>
+          <option value="auto_view">Auto via _tables view</option>
+          <option value="manual">Manual only</option>
+        </select>
+      </div>
+      <div id="restFields" style="display:none;">
+        <label for="restBase">Base URL</label>
+        <input id="restBase" placeholder="https://api.example.com">
+        <label for="restAuth">Authorization header (optional)</label>
+        <input id="restAuth" placeholder="Bearer YOUR_TOKEN">
+      </div>
+      <label for="tablesInput">Tables (optional)</label>
+      <textarea id="tablesInput" placeholder="users, posts, messages"></textarea>
+      <button id="connectBtn">Connect</button>
+    </div>
+  </aside>
+  <main class="main">
+    <div class="main-header">
+      <div>
+        <div class="main-title" id="mainTitle">Hacker114 Viewer</div>
+        <div class="main-sub" id="mainSub"></div>
+      </div>
+      <div class="status">
+        <span class="status-dot" id="statusDot"></span>
+        <span id="statusText">Idle</span>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-toolbar">
+        <div><span class="badge badge-accent" id="rowsBadge">0 rows</span></div>
+        <div id="modeBadge" class="badge">Read‑only</div>
+      </div>
+      <div class="panel-inner" id="panelInner">
+        <button class="open-tables-btn" id="openTablesBtn" disabled>
+          Open Tables
+        </button>
+      </div>
+    </div>
+  </main>
+</div>
+<div class="modal" id="tableModal">
+  <div class="modal-content">
+    <div class="modal-header">
+      <div class="modal-title" id="modalTitle">Tables</div>
+      <button class="modal-close" id="modalClose">×</button>
+    </div>
+    <div class="modal-body" id="modalBody">
+      <div class="empty">Loading...</div>
+    </div>
+  </div>
+</div>
+<script>
+const providerSelect = document.getElementById("provider");
+const supabaseFields = document.getElementById("supabaseFields");
+const restFields = document.getElementById("restFields");
+const connectBtn = document.getElementById("connectBtn");
+const tablesInput = document.getElementById("tablesInput");
+const mainTitleEl = document.getElementById("mainTitle");
+const mainSubEl = document.getElementById("mainSub");
+const statusDotEl = document.getElementById("statusDot");
+const statusTextEl = document.getElementById("statusText");
+const rowsBadgeEl = document.getElementById("rowsBadge");
+const modeBadgeEl = document.getElementById("modeBadge");
+const sbModeSelect = document.getElementById("sbMode");
+const openTablesBtn = document.getElementById("openTablesBtn");
+const modal = document.getElementById("tableModal");
+const modalTitle = document.getElementById("modalTitle");
+const modalBody = document.getElementById("modalBody");
+const modalClose = document.getElementById("modalClose");
+let currentProvider = "supabase";
+let currentAdapter = null;
+let allTables = [];
+function setStatus(ok, text) {
+  statusDotEl.className = "status-dot" + (ok ? " ok" : "");
+  statusTextEl.textContent = text;
+}
+providerSelect.addEventListener("change", () => {
+  currentProvider = providerSelect.value;
+  supabaseFields.style.display = currentProvider === "supabase" ? "" : "none";
+  restFields.style.display = currentProvider === "rest" ? "" : "none";
+  allTables = [];
+  openTablesBtn.disabled = true;
+  setStatus(false, "Idle");
+  rowsBadgeEl.textContent = "0 rows";
+  modeBadgeEl.textContent = "Read‑only";
+  mainSubEl.textContent = "";
+});
+const adapters = {
+  supabase: {
+    client: null,
+    async connect() {
+      const url = document.getElementById("sbUrl").value.trim();
+      const key = document.getElementById("sbKey").value.trim();
+      if (!url || !key) throw new Error("Supabase URL and key are required.");
+      this.client = supabase.createClient(url, key, { auth: { persistSession: false } });
+    },
+    async listTables() {
+      const manual = tablesInput.value.trim();
+      const mode = sbModeSelect.value;
+      if (manual) {
+        const list = manual.split(",").map(s => s.trim()).filter(Boolean);
+        localStorage.setItem("tables_supabase_manual", JSON.stringify(list));
+        return list;
+      }
+      const cachedManual = localStorage.getItem("tables_supabase_manual");
+      if (cachedManual && mode === "manual") {
+        return JSON.parse(cachedManual);
+      }
+      if (mode === "manual") {
+        throw new Error("Manual mode selected. Enter tables above.");
+      }
+      if (mode === "auto_view") {
+        const { data, error } = await this.client.from("_tables").select("name");
+        if (error) throw new Error("Auto (_tables) failed. Ensure view exists or switch mode.");
+        const names = data.map(t => t.name);
+        localStorage.setItem("tables_supabase_auto_view", JSON.stringify(names));
+        return names;
+      }
+      if (mode === "auto_rest") {
+        const url = document.getElementById("sbUrl").value.trim().replace(/\/+$/,"");
+        const key = document.getElementById("sbKey").value.trim();
+        const res = await fetch(url + "/rest/v1/?apikey=" + encodeURIComponent(key));
+        if (!res.ok) throw new Error("REST metadata failed: " + res.status);
+        const json = await res.json();
+        const paths = json.paths || {};
+        const names = Object.keys(paths)
+          .map(p => p.replace(/^\//,""))
+          .filter(n => n && !n.startsWith("_") && !n.startsWith("rpc/"));
+        if (!names.length) throw new Error("No tables found via REST metadata.");
+        localStorage.setItem("tables_supabase_auto_rest", JSON.stringify(names));
+        return names;
+      }
+      throw new Error("Unknown Supabase mode.");
+    },
+    async getRows(tableName) {
+      const { data, error } = await this.client.from(tableName).select("*").limit(500);
+      if (error) throw error;
+      return data || [];
+    },
+    modeLabel() {
+      const mode = sbModeSelect.value;
+      if (mode === "auto_view") return "Supabase • _tables view";
+      if (mode === "auto_rest") return "Supabase • REST metadata";
+      return "Supabase • manual tables";
+    }
+  },
+  rest: {
+    config: null,
+    async connect() {
+      const base = document.getElementById("restBase").value.trim();
+      const auth = document.getElementById("restAuth").value.trim();
+      if (!base) throw new Error("Base URL is required.");
+      this.config = { base: base.replace(/\/+$/,""), auth };
+    },
+    async listTables() {
+      const manual = tablesInput.value.trim();
+      if (!manual) throw new Error("Enter tables for REST provider.");
+      return manual.split(",").map(s => s.trim()).filter(Boolean);
+    },
+    async getRows(tableName) {
+      const url = this.config.base + "/" + encodeURIComponent(tableName);
+      const headers = {};
+      if (this.config.auth) headers["Authorization"] = this.config.auth;
+      const res = await fetch(url, { headers });
+      if (!res.ok) throw new Error("REST request failed: " + res.status);
+      const json = await res.json();
+      if (Array.isArray(json)) return json;
+      if (Array.isArray(json.data)) return json.data;
+      return [json];
+    },
+    modeLabel() {
+      return "Generic REST JSON";
+    }
+  }
+};
+connectBtn.addEventListener("click", async () => {
+  currentAdapter = adapters[currentProvider];
+  if (!currentAdapter) return;
+  connectBtn.disabled = true;
+  connectBtn.textContent = "Connecting…";
+  setStatus(true, "Connecting…");
+  try {
+    await currentAdapter.connect();
+    const tables = await currentAdapter.listTables();
+    allTables = tables;
+    openTablesBtn.disabled = false;
+    setStatus(true, "Connected");
+    mainTitleEl.textContent = currentProvider.charAt(0).toUpperCase() + currentProvider.slice(1);
+    mainSubEl.textContent = "";
+    modeBadgeEl.textContent = currentAdapter.modeLabel();
+    rowsBadgeEl.textContent = tables.length + " tables";
+  } catch (err) {
+    console.error(err);
+    setStatus(false, "Error");
+  } finally {
+    connectBtn.disabled = false;
+    connectBtn.textContent = "Connect";
+  }
+});
+openTablesBtn.addEventListener("click", () => {
+  if (allTables.length === 0) {
+    modalBody.innerHTML = '<div class="empty">No tables loaded yet.</div>';
+  } else {
+    modalTitle.textContent = "Tables";
+    modalBody.innerHTML = '';
+    renderTableList(allTables, modalBody, true);
+  }
+  modal.classList.add("show");
+});
+modalClose.addEventListener("click", () => modal.classList.remove("show"));
+modal.addEventListener("click", e => {
+  if (e.target === modal) modal.classList.remove("show");
+});
+function renderTableList(names, container, isModal = false) {
+  container.innerHTML = "";
+  if (!names.length) {
+    container.innerHTML = '<div class="empty">No tables found.</div>';
+    return;
+  }
+  const wrapper = isModal ? document.createElement("div") : container;
+  if (isModal) {
+    wrapper.className = "modal-table-list";
+    container.appendChild(wrapper);
+  }
+  names.forEach(name => {
+    const div = document.createElement("div");
+    div.className = isModal ? "modal-table-item" : "table-item";
+    div.textContent = name;
+    div.addEventListener("click", () => {
+      loadTableIntoModal(name);
+    });
+    (isModal ? wrapper : container).appendChild(div);
+  });
+}
+async function loadTableIntoModal(name) {
+  modalTitle.textContent = name;
+  modalBody.innerHTML = '<div class="empty">Loading ' + name + '...</div>';
+  modal.classList.add("show");
+  try {
+    const rows = await currentAdapter.getRows(name);
+    rowsBadgeEl.textContent = rows.length + " rows";
+    if (!rows.length) {
+      modalBody.innerHTML = '<div class="empty">Table is empty.</div>';
+      return;
+    }
+    const cols = Object.keys(rows[0]);
+    let html = '<div class="data-table-wrapper"><table class="data-table"><thead><tr>';
+    cols.forEach(c => html += `<th>${escapeHtml(c)}</th>`);
+    html += "</tr></thead><tbody>";
+    rows.forEach(row => {
+      html += "<tr>";
+      cols.forEach(c => {
+        const val = row[c] === null || row[c] === undefined ? "" : JSON.stringify(row[c]);
+        html += `<td>${escapeHtml(val)}</td>`;
+      });
+      html += "</tr>";
+    });
+    html += "</tbody></table></div>";
+    modalBody.innerHTML = html;
+  } catch (err) {
+    console.error(err);
+    modalBody.innerHTML = '<div class="empty" style="color:#fecaca;">' + escapeHtml(err.message) + '</div>';
+  }
+}
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g,"&amp;")
+    .replace(/</g,"&lt;")
+    .replace(/>/g,"&gt;");
+}
+providerSelect.dispatchEvent(new Event('change'));
+</script>
+</body>
+</html>
