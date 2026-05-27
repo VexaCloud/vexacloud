@@ -191,9 +191,8 @@ async function fetchRoleAndAllowed(userId) {
 }
 
 // ─── Service Worker ────────────────────────────────────────────────────────────
-// The SW intercepts ALL fetches from the proxy origin that are NOT already
-// under /proxy/ and rewrites them so they go through the proxy.  This is the
-// last-resort safety net for any URL that escapes the in-page shim.
+// Last-resort safety net: intercepts any fetch that escaped the in-page shim
+// and routes it back through /proxy/.
 const SERVICE_WORKER_JS = `
 'use strict';
 var PFX = '/proxy/';
@@ -202,35 +201,32 @@ var MY  = self.location.origin;
 self.addEventListener('install',  () => self.skipWaiting());
 self.addEventListener('activate', e  => e.waitUntil(self.clients.claim()));
 
-self.addEventListener('fetch', event => {
+self.addEventListener('fetch', function(event) {
   var url = event.request.url;
 
-  // Never intercept auth, banned, or sw registration requests
+  // Never touch auth / banned / sw-registration requests
   if (url.includes('/__auth') || url.includes('/banned/') || url.includes('/proxy-sw.js')) return;
 
-  // Already proxied — let it through as-is
+  // Already proxied — pass through untouched
   if (url.startsWith(MY + PFX)) return;
 
-  // Request to our own origin that is NOT under /proxy/ (e.g. a stray relative
-  // navigation that landed on the proxy server) — rewrite to the proxy.
-  // We only do this for requests whose initiator is a proxied page; we detect
-  // this by checking the Referer header.
-  var ref = event.request.referrer || '';
-  if (url.startsWith(MY + '/') && !ref.includes(PFX)) return; // own-origin, non-proxy page
+  // Own-origin request that escaped the shim (e.g. a relative navigation that
+  // landed on the proxy server).  Recover the real target origin from the
+  // Referer so we can rewrite the path correctly.
+  if (url.startsWith(MY + '/')) {
+    var ref = event.request.referrer || '';
+    if (!ref.includes(PFX)) return; // came from a non-proxy page — leave alone
 
-  if (url.startsWith(MY + '/') && ref.includes(PFX)) {
-    // Strip our origin prefix and treat the path as a relative URL against the
-    // target origin embedded in the referer.
     var targetOrigin = '';
     try {
       var refUrl   = new URL(ref);
-      var afterPfx = refUrl.pathname.slice(PFX.length); // e.g. "https://example.com/page"
+      var afterPfx = refUrl.pathname.slice(PFX.length);
       var tUrl     = new URL(afterPfx.startsWith('http') ? afterPfx : 'https://' + afterPfx);
       targetOrigin = tUrl.origin;
     } catch(e) {}
 
     if (targetOrigin) {
-      var relPath = url.slice(MY.length); // e.g. "/auth/callback"
+      var relPath  = url.slice(MY.length); // e.g. "/auth/callback?code=..."
       var absolute = targetOrigin + relPath;
       event.respondWith(
         fetch(MY + PFX + absolute, {
@@ -239,13 +235,13 @@ self.addEventListener('fetch', event => {
           body:        ['GET','HEAD'].includes(event.request.method) ? undefined : event.request.body,
           redirect:    'follow',
           credentials: 'include'
-        }).catch(() => new Response('SW proxy error', { status: 502 }))
+        }).catch(function() { return new Response('SW proxy error', { status: 502 }); })
       );
-      return;
     }
+    return;
   }
 
-  // Request to a completely external origin — wrap it through the proxy
+  // Completely external origin — wrap through proxy
   if (!url.startsWith(MY)) {
     event.respondWith(
       fetch(MY + PFX + url, {
@@ -254,16 +250,22 @@ self.addEventListener('fetch', event => {
         body:        ['GET','HEAD'].includes(event.request.method) ? undefined : event.request.body,
         redirect:    'follow',
         credentials: 'include'
-      }).catch(() => new Response('SW proxy error', { status: 502 }))
+      }).catch(function() { return new Response('SW proxy error', { status: 502 }); })
     );
   }
 });
 `;
 
 // ─── In-page shim ──────────────────────────────────────────────────────────────
-// Injected as the very first <script> in every HTML page served through the
-// proxy.  It overrides window.location, fetch, XHR, history, link clicks, form
-// submits, and DOM mutations so that the target page never sees the proxy URL.
+// Injected as the very first script in every proxied HTML page.
+// Key design rules:
+//   1. toProxy() ALWAYS returns a root-relative path (/proxy/...), never an
+//      absolute URL with our origin — this prevents localhost:3000 leaking in.
+//   2. The MutationObserver disconnects before mutating attributes, then
+//      reconnects — prevents the infinite re-trigger loop that froze pages.
+//   3. navTo / histNav / fetch / XHR all go through toProxy() which is
+//      guaranteed to return a /proxy/... path, and navigate with that path
+//      directly (no MYORIGIN prefix needed for same-origin navigation).
 function buildShim(targetOrigin, targetHref) {
   const TO = JSON.stringify(targetOrigin);
   const TH = JSON.stringify(targetHref);
@@ -272,62 +274,74 @@ function buildShim(targetOrigin, targetHref) {
 var PFX="/proxy/";
 var TO=${TO};
 var TH=${TH};
-var RL=window.location;
-var MYORIGIN=RL.origin;
+// Keep a stable reference to the REAL location before we override it
+var _RL=window.location;
 
-// Register service worker for escape-hatch interception
+// Register service worker
 if("serviceWorker"in navigator){
   navigator.serviceWorker.register("/proxy-sw.js",{scope:"/"}).catch(function(){});
 }
 
-/* ── URL helpers ── */
+/* ──────────────────────────────────────────────────────────────
+   toProxy(url, base?) → always returns "/proxy/https://..."
+   Never returns an absolute URL with our own origin.
+   This is the single source of truth for URL rewriting.
+────────────────────────────────────────────────────────────── */
 function skip(s){
   if(!s||s==="")return true;
-  var p=s.startsWith.bind(s);
-  // Already proxied, or non-http scheme
-  return p(PFX)||p(MYORIGIN+PFX)||p("data:")||p("blob:")||p("javascript:")||p("mailto:")||p("tel:")||s==="/"||s.startsWith("#");
+  // Already a proxy path
+  if(s.startsWith(PFX))return true;
+  // Non-navigable schemes
+  if(s.startsWith("data:")||s.startsWith("blob:")||s.startsWith("javascript:"))return true;
+  if(s.startsWith("mailto:")||s.startsWith("tel:"))return true;
+  // Pure hash or empty path
+  if(s==="#"||s.startsWith("#"))return true;
+  return false;
 }
 
 function toProxy(u,base){
   if(!u)return u;
-  var s=""+u;
+  var s=String(u).trim();
   if(skip(s))return s;
-  // Strip our own origin prefix to get a clean relative path first
-  if(s.startsWith(MYORIGIN+"/"))s=s.slice(MYORIGIN.length);
+  // If it is already an absolute proxy URL (e.g. http://host/proxy/...) extract the path
+  try{
+    var tmp=new URL(s);
+    if(tmp.pathname.startsWith(PFX))return tmp.pathname+tmp.search+tmp.hash;
+  }catch(e){}
   try{
     var abs;
-    if(s.startsWith("http:")||s.startsWith("https:")){
+    if(s.startsWith("https://")||s.startsWith("http://")){
       abs=s;
     } else if(s.startsWith("//")){
       abs="https:"+s;
     } else {
-      // Relative URL — resolve against the provided base or the current target href
-      var resolveBase=base||TH;
-      abs=new URL(s,resolveBase).href;
+      abs=new URL(s, base||TH).href;
     }
     var parsed=new URL(abs);
     if(parsed.protocol!=="http:"&&parsed.protocol!=="https:")return s;
+    // Always return root-relative so we never embed our own hostname
     return PFX+abs;
   }catch(e){return s;}
 }
 
-/* ── Fake location object ── */
+/* ── Fake location ── */
 var _parsed;
 try{_parsed=new URL(TH);}catch(e){
   _parsed={href:TH,origin:TO,protocol:"https:",host:"",hostname:"",port:"",pathname:"/",search:"",hash:""};
 }
 
 function navTo(u,replace){
-  // Resolve relative URLs against the TARGET origin, not the proxy origin
-  var proxied;
+  var path;
   try{
-    var abs=new URL(u,TH).href;
-    proxied=toProxy(abs);
+    var abs=new URL(String(u),TH).href;
+    path=toProxy(abs);
   }catch(e){
-    proxied=toProxy(u);
+    path=toProxy(String(u));
   }
-  var dest=proxied.startsWith("http")?proxied:MYORIGIN+proxied;
-  try{replace?RL.replace(dest):RL.assign(dest);}catch(e){}
+  // path is now "/proxy/https://..." — navigate relative (no hostname = correct)
+  try{
+    if(replace){ _RL.replace(path); } else { _RL.assign(path); }
+  }catch(e){}
 }
 
 var _loc={
@@ -340,47 +354,42 @@ var _loc={
   get pathname(){return _parsed.pathname;},
   get search()  {return _parsed.search;},
   get hash()    {return _parsed.hash;},
-  assign(u)     {navTo(u,false);},
-  replace(u)    {navTo(u,true);},
-  reload()      {RL.reload();},
-  toString()    {return TH;}
+  assign:function(u){navTo(u,false);},
+  replace:function(u){navTo(u,true);},
+  reload:function(){_RL.reload();},
+  toString:function(){return TH;}
 };
-try{Object.defineProperty(window,"location",{get:()=>_loc,set:v=>navTo(""+v,false),configurable:true});}catch(e){}
-try{Object.defineProperty(document,"URL",     {get:()=>TH,configurable:true});}catch(e){}
-try{Object.defineProperty(document,"domain",  {get:()=>_parsed.hostname,set:()=>{},configurable:true});}catch(e){}
-try{Object.defineProperty(document,"referrer",{get:()=>TO,configurable:true});}catch(e){}
+try{Object.defineProperty(window,"location",{get:function(){return _loc;},set:function(v){navTo(String(v),false);},configurable:true});}catch(e){}
+try{Object.defineProperty(document,"URL",     {get:function(){return TH;},configurable:true});}catch(e){}
+try{Object.defineProperty(document,"domain",  {get:function(){return _parsed.hostname;},set:function(){},configurable:true});}catch(e){}
+try{Object.defineProperty(document,"referrer",{get:function(){return TO;},configurable:true});}catch(e){}
 
 /* ── history ── */
 var _oPush=history.pushState.bind(history);
 var _oRepl=history.replaceState.bind(history);
 function histNav(fn,st,ti,url){
-  if(!url)return fn(st,ti,url);
-  // Resolve relative against target, then proxy
+  if(url==null||url===undefined)return fn(st,ti,url);
+  var s=String(url);
+  // Relative path or same-origin absolute — resolve against target
   var abs;
-  try{abs=new URL(url,TH).href;}catch(e){abs=url;}
-  if(abs.startsWith(TO)||abs.startsWith("/")){
-    // Same-origin relative or absolute path on target
-    try{abs=new URL(url.startsWith("/")?TO+url:url,TH).href;}catch(e){}
-  }
+  try{abs=new URL(s,TH).href;}catch(e){abs=s;}
   var proxied=toProxy(abs);
-  var dest=proxied.startsWith("http")?proxied:MYORIGIN+proxied;
-  fn(st,ti,dest);
+  fn(st,ti,proxied);
 }
 history.pushState   =function(st,ti,url){histNav(_oPush,st,ti,url);};
 history.replaceState=function(st,ti,url){histNav(_oRepl,st,ti,url);};
 
 /* ── fetch ── */
 var _oFetch=window.fetch;
-window.fetch=function(i,init){
+window.fetch=function(input,init){
   try{
-    if(typeof i==="string"&&!skip(i)){
-      i=MYORIGIN+toProxy(i,TH);
-    } else if(i&&typeof i==="object"&&i.url&&!skip(i.url)){
-      // Request object
-      i=new Request(MYORIGIN+toProxy(i.url,TH),i);
+    if(typeof input==="string"&&!skip(input)){
+      input=toProxy(input,TH);
+    } else if(input&&typeof input==="object"&&typeof input.url==="string"&&!skip(input.url)){
+      input=new Request(toProxy(input.url,TH),input);
     }
   }catch(e){}
-  return _oFetch.call(this,i,init);
+  return _oFetch.call(this,input,init);
 };
 
 /* ── XMLHttpRequest ── */
@@ -388,39 +397,21 @@ var _oXHR=XMLHttpRequest.prototype.open;
 XMLHttpRequest.prototype.open=function(){
   var a=Array.prototype.slice.call(arguments);
   if(a[1]&&typeof a[1]==="string"&&!skip(a[1])){
-    try{a[1]=MYORIGIN+toProxy(a[1],TH);}catch(e){}
+    try{a[1]=toProxy(a[1],TH);}catch(e){}
   }
   return _oXHR.apply(this,a);
 };
 
-/* ── WebSocket ── */
-var _oWS=window.WebSocket;
-if(_oWS){
-  window.WebSocket=function(url,protocols){
-    try{
-      // Proxy ws:// and wss:// through a /proxy/ ws tunnel if needed
-      // For now just allow — ws proxying requires server-side support
-    }catch(e){}
-    return protocols?new _oWS(url,protocols):new _oWS(url);
-  };
-  window.WebSocket.prototype=_oWS.prototype;
-  window.WebSocket.CONNECTING=_oWS.CONNECTING;
-  window.WebSocket.OPEN=_oWS.OPEN;
-  window.WebSocket.CLOSING=_oWS.CLOSING;
-  window.WebSocket.CLOSED=_oWS.CLOSED;
-}
-
 /* ── Link clicks ── */
 document.addEventListener("click",function(e){
-  var a=e.target.closest&&e.target.closest("a");
+  var a=e.target&&e.target.closest&&e.target.closest("a");
   if(!a)return;
   var href=a.getAttribute("href");
   if(!href||href.startsWith("#")||href.startsWith("javascript:"))return;
   try{
     e.preventDefault();
     e.stopImmediatePropagation();
-    var abs=new URL(href,TH).href;
-    RL.assign(MYORIGIN+toProxy(abs));
+    _RL.assign(toProxy(new URL(href,TH).href));
   }catch(ex){}
 },true);
 
@@ -428,59 +419,69 @@ document.addEventListener("click",function(e){
 document.addEventListener("submit",function(e){
   var f=e.target;
   if(f&&f.action){
-    try{
-      var abs=new URL(f.action,TH).href;
-      f.action=MYORIGIN+toProxy(abs);
-    }catch(ex){}
+    try{f.action=toProxy(new URL(f.action,TH).href);}catch(ex){}
   }
 },true);
 
-/* ── DOM mutations ── */
-new MutationObserver(function(mutations){
-  mutations.forEach(function(mut){
-    if(mut.type==="attributes"){
-      var n=mut.target;
-      var a=mut.attributeName;
-      var v=n.getAttribute(a);
-      if(v&&!skip(v)){
-        try{n.setAttribute(a,toProxy(v,TH));}catch(e){}
-      }
-    }
-    if(mut.addedNodes){
-      mut.addedNodes.forEach(function(n){
-        if(n.nodeType!==1)return;
-        ["src","href","action","data","poster","formaction"].forEach(function(a){
-          var v=n.getAttribute(a);
-          if(v&&!skip(v)){
-            try{n.setAttribute(a,toProxy(v,TH));}catch(e){}
-          }
-        });
-        // Also handle all descendants
-        n.querySelectorAll&&["src","href","action","data","poster","formaction"].forEach(function(a){
-          n.querySelectorAll("["+a+"]").forEach(function(el){
-            var v=el.getAttribute(a);
-            if(v&&!skip(v)){
-              try{el.setAttribute(a,toProxy(v,TH));}catch(e){}
-            }
-          });
-        });
-      });
-    }
-  });
-}).observe(document.documentElement,{
-  childList:true,subtree:true,
-  attributes:true,
-  attributeFilter:["src","href","action","data","poster","formaction","srcset"]
-});
-
-/* ── open() ── */
+/* ── window.open ── */
 var _oOpen=window.open;
 window.open=function(url,name,features){
-  if(url&&!skip(url)){
-    try{url=MYORIGIN+toProxy(new URL(url,TH).href);}catch(e){}
+  if(url&&!skip(String(url))){
+    try{url=toProxy(new URL(String(url),TH).href);}catch(e){}
   }
   return _oOpen.call(this,url,name,features);
 };
+
+/* ── DOM MutationObserver ──────────────────────────────────────────────────────
+   CRITICAL: we must disconnect the observer before calling setAttribute,
+   otherwise each setAttribute fires a new mutation → infinite loop → page hangs.
+────────────────────────────────────────────────────────────────────────────── */
+var WATCHED_ATTRS=["src","href","action","data","poster","formaction","srcset"];
+
+function rewriteEl(el){
+  if(!el||el.nodeType!==1)return;
+  WATCHED_ATTRS.forEach(function(a){
+    var v=el.getAttribute(a);
+    if(!v||skip(v))return;
+    var rw;
+    if(a==="srcset"){
+      rw=v.split(",").map(function(part){
+        var pieces=part.trim().split(/\s+/);
+        if(!pieces[0]||skip(pieces[0]))return part;
+        try{pieces[0]=toProxy(new URL(pieces[0],TH).href);}catch(e){}
+        return pieces.join(" ");
+      }).join(", ");
+    } else {
+      try{rw=toProxy(v,TH);}catch(e){return;}
+    }
+    if(rw&&rw!==v){
+      _obs.disconnect();
+      try{el.setAttribute(a,rw);}catch(e){}
+      _obs.observe(document.documentElement,_obsOpts);
+    }
+  });
+}
+
+function rewriteTree(root){
+  rewriteEl(root);
+  if(root.querySelectorAll){
+    root.querySelectorAll(WATCHED_ATTRS.map(function(a){return "["+a+"]";}).join(",")).forEach(rewriteEl);
+  }
+}
+
+var _obsOpts={childList:true,subtree:true,attributes:true,attributeFilter:WATCHED_ATTRS};
+var _obs=new MutationObserver(function(mutations){
+  mutations.forEach(function(mut){
+    if(mut.type==="attributes"){
+      rewriteEl(mut.target);
+    } else if(mut.addedNodes){
+      mut.addedNodes.forEach(function(n){
+        if(n.nodeType===1)rewriteTree(n);
+      });
+    }
+  });
+});
+_obs.observe(document.documentElement,_obsOpts);
 
 })();<\/script>`;
 }
