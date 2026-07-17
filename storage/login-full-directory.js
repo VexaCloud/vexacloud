@@ -1,7 +1,6 @@
 document.addEventListener("DOMContentLoaded", () => {
-    //Owner, Jayden, Gavin, James. Jordan, Adrian, Tristan, Arthur
-    const ADMIN_CODES = new Set(["311267", "455587", "296260", "199032", "820825", "312208", "411931", "685666"]);
-    const STORAGE_KEY = "positive_verification_g15oz771kaz_is_true";
+    const ADMIN_CODES = new Set(["xxxxxx", "xxxxxx", "xxxxxx", "xxxxxx", "xxxxxx", "xxxxxx", "xxxxxx", "xxxxxx"]);
+    const STORAGE_KEY = "xxxxxx";
 
     if (localStorage.getItem(STORAGE_KEY) === "true") {
         return;
