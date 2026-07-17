@@ -1,5 +1,7 @@
-document.addEventListener("DOMContentLoaded", () => {
-function setCookie(name, value, days) {
+  // ────────────────────────────────────────────────
+  //  Cookie & ID helpers
+  // ────────────────────────────────────────────────
+  function setCookie(name, value, days) {
     const d = new Date();
     d.setTime(d.getTime() + days * 24 * 60 * 60 * 1000);
     document.cookie = name + "=" + value + "; expires=" + d.toUTCString() + "; path=/; SameSite=Lax";
@@ -82,4 +84,3 @@ function setCookie(name, value, days) {
   } else {
     window.addEventListener('load', setupUserIDAndBanCheck);
   }
-  });
