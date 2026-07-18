@@ -1,56 +1,49 @@
-<html>   
-   <head>
-    
-    
-    
-      <meta charset="utf-8">
-      <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-      <style></style>
-      <link rel="stylesheet" href="/games/game-code/1v1-lol/style.css">
-      <script src="/games/game-code/1v1-lol/UnityProgress.js"></script>
-      <script src="/games/game-code/1v1-lol/2.7.js"></script>
-      <script type="text/javascript">
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>1v1.LOL</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="UnityProgress.js"></script>
+    <script src="2.7.js"></script>
+    <script type="text/javascript">
         var gameInstance;
         window.onload = function() {
-            gameInstance = UnityLoader.instantiate("gameContainer", "games/game-code/1v1-lol/2.7.json", {
+            gameInstance = UnityLoader.instantiate("gameContainer", "2.7.json", {
                 onProgress: UnityProgress,
                 Module: {
                     onRuntimeInitialized: function() {
                         UnityProgress(gameInstance, "complete");
-                    },
-                },
+                    }
+                }
             });
         };
-      </script> 
-   </head>
-   <body>
-      <div class="webgl-content">
-         <div id="gameContainer" style="width: 100%; height: 100%; margin: auto;"></div>
-      </div>
-      <script src="/games/game-code/1v1-lol/1firebase-app.js"></script>
-      <script src="/games/game-code/1v1-lol/1firebase-auth.js"></script>
-      <script src="/games/game-code/1v1-lol/1firebase-firestore.js"></script>
-      <script src="/games/game-code/1v1-lol/1firebase.js"></script>
-      <script src="/games/game-code/1v1-lol/1login.js?v=2"></script>
-      <script src="/games/game-code/1v1-lol/1firestore.js"></script>
-      <script> 
+    </script>
+</head>
+<body>
+    <div class="webgl-content">
+        <div id="gameContainer" style="width: 100%; height: 100%; margin: auto;"></div>
+    </div>
+
+    <!-- Firebase scripts -->
+    <script src="1firebase-app.js"></script>
+    <script src="1firebase-auth.js"></script>
+    <script src="1firebase-firestore.js"></script>
+    <script src="1firebase.js"></script>
+    <script src="1login.js?v=2"></script>
+    <script src="1firestore.js"></script>
+
+    <script>
         initializeFireBase();
 
-        function showAds() {
-            console.log("show ads");
-        }
-
-        function requestNewAd() {
-            unityAdFinishedCallback();
-        }
+        function showAds() { console.log("show ads"); }
+        function requestNewAd() { unityAdFinishedCallback(); }
 
         function unityAdFinishedCallback() {
             try {
                 if (gameInstance) gameInstance.SendMessage("AdsManager", "OnWebCallback");
-            } catch (error) {
-                console.log(error);
-            }
+            } catch (e) { console.log(e); }
         }
-      </script> 
-   </body>
+    </script>
+</body>
 </html>
