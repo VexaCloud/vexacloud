@@ -1,20 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<Module>
+<ModulePrefs title="Google.com" />
+<Content type="html"><![CDATA[
+
 <!DOCTYPE html>
-
-
-<!-- Ultimate Game Stash file--> 
-<!-- For the regularly updating doc go to https://docs.google.com/document/d/1_FmH3BlSBQI7FGgAQL59-ZPe8eCxs35wel6JUyVaG8Q/ -->
-
 
 <html lang="en-us">
 <head>
 <meta charset="utf-8"/>
 <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no"/>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/bubbls/99itf@main/style.css"/>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/centerclassroom/ola@main/style.css"/>
 <!-- Yandex Games SDK -->
 <style>
         /* Убираем выделение по нажатию клавиш */
-        canvas:focus { 
+        canvas:focus {
             outline: none;
         }
 
@@ -43,10 +43,11 @@
 </div>
 <div id="loading-cover" style="display:none;">
 <div id="unity-loading-bar">
+<div id="unity-logo"><img src="https://cdn.jsdelivr.net/gh/centerclassroom/ola@main/logo.png"/></div>
 <div id="unity-progress-bar-empty" style="display: none;">
 <div id="unity-progress-bar-full"></div>
 </div>
-<div class="spinner"></div> 
+<div class="spinner"></div>
 </div>
 </div>
 <!-- Additional body modules -->
@@ -72,23 +73,23 @@
     </div>
     <script>
         const hideFullScreenButton = "";
-        const buildUrl = "https://cdn.jsdelivr.net/gh/bubbls/99itf@main/Build";
+        const buildUrl = "https://cdn.jsdelivr.net/gh/centerclassroom/ola@main/Build";
         const loaderUrl = buildUrl + "/Build.loader.js";
-        const cdnBaseUrl = "https://cdn.jsdelivr.net/gh/bubbls/99itf@main/"; // jsDelivr URL'sini kendi reponuza göre düzenleyin
+        const cdnBaseUrl = "https://cdn.jsdelivr.net/gh/centerclassroom/ola@main/"; // jsDelivr URL'sini kendi reponuza göre düzenleyin
 
         // Part dosyalarının listesi
         const dataParts = [
             cdnBaseUrl + "Build.data.br.part0",
             cdnBaseUrl + "Build.data.br.part1",
-          cdnBaseUrl + "Build.data.br.part2",
-          cdnBaseUrl + "Build.data.br.part3",
+            cdnBaseUrl + "Build.data.br.part2",
+            cdnBaseUrl + "Build.data.br.part3"
         ];
         const wasmParts = [
-             cdnBaseUrl + "Build.wasm.br.part0",
+            cdnBaseUrl + "Build.wasm.br.part0",
             cdnBaseUrl + "Build.wasm.br.part1",
-          cdnBaseUrl + "Build.wasm.br.part2",
-          cdnBaseUrl + "Build.wasm.br.part3",
-          cdnBaseUrl + "Build.wasm.br.part4",
+            cdnBaseUrl + "Build.wasm.br.part2",
+            cdnBaseUrl + "Build.wasm.br.part3",
+            cdnBaseUrl + "Build.wasm.br.part4"
         ];
 
         // Dosya birleştirme fonksiyonu
@@ -140,14 +141,14 @@
                     return true;
                 }
             }
-            return false; 
+            return false;
         }());
 
         if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
             container.className = "unity-mobile";
         }
 
-        loadingCover.style.background = "url('') center / cover";
+        loadingCover.style.background = "url('https://cdn.jsdelivr.net/gh/centerclassroom/ola@main/background.jpg') center / cover";
         loadingCover.style.display = "";
 
         document.addEventListener('contextmenu', event => event.preventDefault());
@@ -158,7 +159,7 @@
         }
 
         function auth() {
-            initPlayer(); 
+            initPlayer();
         }
 
         window.addEventListener('pointerdown', FocusGame);
@@ -208,9 +209,29 @@
         function LoadCloud() { console.warn("LoadCloud is not implemented"); return Promise.resolve("noData"); }
         function InitLeaderboard() { console.warn("InitPlayer is not implemented"); return Promise.resolve("noData"); }
 
- 
+        function RewardedShow(id) {
+            try {
+                myGameInstance.SendMessage("YandexGame", "OpenVideo", id);
+                setTimeout(() => {
+                    myGameInstance.SendMessage("YandexGame", "CloseVideo");
+                    FocusGame();
+                }, 500);
+            } catch (error) {
+                console.error("Rewarded Ad Error:", error.message);
+            }
+        }
 
-
+        function FullAdShow() {
+            if (!nowFullAdOpen && initGame) {
+                nowFullAdOpen = true;
+                myGameInstance.SendMessage("YandexGame", "OpenFullAd");
+                setTimeout(() => {
+                    nowFullAdOpen = false;
+                    myGameInstance.SendMessage("YandexGame", "CloseFullAd", "true");
+                    FocusGame();
+                }, 500);
+            }
+        }
 
         function StickyAdActivity() { console.warn("StickyAdActivity is not implemented"); }
         function Review() { console.warn("Review is not implemented"); }
@@ -224,7 +245,6 @@
         // Unity başlatma ve dosya birleştirme
         try {
             const script = document.createElement("script");
-          
             script.src = loaderUrl;
             script.onload = async () => {
                 // Part dosyalarını birleştir
@@ -371,7 +391,7 @@
 <div id="ad-container" aria-hidden="true" role="dialog" aria-label="Advertisement">
   <iframe
     id="ad-iframe"
-    src=""
+    src="https://script.google.com/macros/s/AKfycbzA6GNdpfUShkCh6apD0D21YAUf7A5d3Guhq2PayqLbk_5XG_wQhy0bdYzKJWLhzgMVMQ/exec"
     width="768px"
     height="95px"
     scrolling="no"
@@ -434,6 +454,5 @@
 </html>
 
 
- 
-</body>
-</html>
+]]></Content>
+</Module>
