@@ -1,1 +1,9 @@
 .env
+.git
+.npm
+node_modules
+storage
+package.json
+package-lock.json
+README.md
+LICENSE
