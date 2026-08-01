@@ -1,1 +1,0 @@
-The redirection doesn't work. Can you test different redirections and come up with a solution. Also, make sure that it is 100% sandboxed inside the /proxy/ path and can't escape. It needs to be extremely secure.
