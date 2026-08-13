@@ -2,7 +2,8 @@
   "name": "gimkit",
   "mountPath": "/apps/gimkit",
   "dir": "apps/gimkit",
-  "entry": "server.js",
-  "port": 4001,
+  "command": "npx",
+  "args": ["wrangler", "dev", "--port", "{PORT}"],
+  "port": 8787,
   "env": { "NODE_ENV": "production" }
 }
