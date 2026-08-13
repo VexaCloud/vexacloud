@@ -984,6 +984,11 @@ const server = app.listen(PORT, () =>
   console.log(`VexaCloud server running on http://localhost:${PORT}`)
 );
 
-// After sub-apps exists:
-import { mountSubApps } from "./sub-apps.js";
-mountSubApps(app, server, requireAuth);
+// Dynamic import so we can use the CommonJS sub-apps.js from an ESM file
+import("./sub-apps.js")
+  .then(({ mountSubApps }) => {
+    mountSubApps(app, server, requireAuth);
+  })
+  .catch((err) => {
+    console.error("Failed to load sub-apps:", err);
+  });
