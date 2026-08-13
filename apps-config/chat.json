@@ -3,6 +3,6 @@
   "mountPath": "/apps/chat",
   "dir": "apps/chat",
   "entry": "server.js",
-  "port": 4002,
+  "port": 3000,
   "env": { "NODE_ENV": "production" }
 }
