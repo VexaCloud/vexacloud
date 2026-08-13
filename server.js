@@ -966,7 +966,15 @@ function requireAuth(req, res, next) {
   if (!session) {
     return res.status(401).send(loginPage());
   }
-  req.session = session; // so sub-apps can use it
+  // Shape expected by sub-apps.js onProxyReq
+  req.session = {
+    user: {
+      id: session.userUUID,
+      role: session.role
+    },
+    accessToken: session.accessToken,
+    lastActive: session.lastActive
+  };
   next();
 }
 
