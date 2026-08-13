@@ -961,8 +961,21 @@ app.use(async (req, res) => {
   }
 });
 
+function requireAuth(req, res, next) {
+  const session = getSession(req, res);
+  if (!session) {
+    return res.status(401).send(loginPage());
+  }
+  req.session = session; // so sub-apps can use it
+  next();
+}
+
 // ─── Start ────────────────────────────────────────────────────────────────────
 
-app.listen(PORT, () =>
+const server = app.listen(PORT, () =>
   console.log(`VexaCloud server running on http://localhost:${PORT}`)
 );
+
+// After sub-apps exists:
+import { mountSubApps } from "./sub-apps.js";
+mountSubApps(app, server, requireAuth);
