@@ -916,57 +916,11 @@ app.use("/proxy/*", async (req, res) => {
   await proxyRequest(req, res, raw);
 });
 
-// ─── Static file / SPA fallback ───────────────────────────────────────────────
-
-app.use(async (req, res) => {
-  const userId = assignUserID(req, res);
-  const ban    = await checkBan(userId);
-  if (ban) return res.send(ban);
-
-  const session = getSession(req, res);
-  if (!session) return res.send(loginPage());
-
-  const assetKey = (() => {
-    const p = req.path;
-    if (p === "/" || p === "") return `${userId}/index.html`;
-    if (p.endsWith("/"))       return p.slice(1) + "index.html";
-    return p.slice(1);
-  })();
-
-  const assetPath = path.resolve(STATIC_ROOT, assetKey);
-  if (isForbidden(assetPath)) return res.status(403).send(forbiddenPage());
-
-  try {
-    await fs.access(assetPath);
-    const mime = getMime(assetKey);
-    res.set("Content-Type", mime);
-    if (mime.startsWith("text/html") || mime.startsWith("text/css")) {
-      res.send(await fs.readFile(assetPath, "utf-8"));
-    } else {
-      res.sendFile(assetPath);
-    }
-  } catch {
-    try {
-      let content;
-      try {
-        content = await fs.readFile(path.join(STATIC_ROOT, `${userId}/index.html`), "utf-8");
-      } catch {
-        content = await fs.readFile(path.join(STATIC_ROOT, "index.html"), "utf-8");
-      }
-      res.set("Content-Type", "text/html; charset=UTF-8");
-      res.send(content);
-    } catch {
-      return res.status(404).send("Not found");
-    }
-  }
-});
-
 function requireAuth(req, res, next) {
   const session = getSession(req, res);
   if (!session) {
     return res.status(401).send(loginPage());
   }
-  // Shape expected by sub-apps.js
   req.session = {
     user: {
       id: session.userUUID,
@@ -982,9 +936,7 @@ const server = app.listen(PORT, () =>
   console.log(`VexaCloud server running on http://localhost:${PORT}`)
 );
 
-// Load sub-apps AFTER the server is listening, register their routes,
-// THEN register the catch-all so /apps/* is never swallowed.
-import("./sub-apps.js")
+import("./sub-apps.cjs")
   .then(({ mountSubApps }) => {
     mountSubApps(app, server, requireAuth);
 
