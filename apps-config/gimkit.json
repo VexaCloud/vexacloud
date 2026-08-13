@@ -1,0 +1,8 @@
+{
+  "name": "gimkit",
+  "mountPath": "/apps/gimkit",
+  "dir": "apps/gimkit",
+  "entry": "server.js",
+  "port": 4001,
+  "env": { "NODE_ENV": "production" }
+}
