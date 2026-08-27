@@ -1,0 +1,1218 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <link rel="icon" type="image/png" href="favicon.png"/>
+  <link rel="apple-touch-icon" href="favicon.png"/>
+  <link rel="manifest" href="manifest.json"/>
+  <meta charset="UTF-8" />
+  <title>VexaCloud | Hermes</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script>
+    window.SUPABASE_URL = "https://ovvysulhnfrmkamjypwr.supabase.co";
+    window.SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im92dnlzdWxobmZybWthbWp5cHdyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMTQzNTIsImV4cCI6MjA5NjY5MDM1Mn0.Vu7GN0-8NJtIfF0DfdQAAOpX3VSgGidmtRq3nMWMxyw";
+    window.EDGE_FUNCTIONS_BASE = `${window.SUPABASE_URL}/functions/v1`;
+    window.VAPID_PUBLIC_KEY = "BEfFhGdDUeUg7mVPzPs4SRDqNqrSpyLM93rRfjorf_IuMvLe2RBe8RRtSK7iAW3nxhy6yDIpvold268u-QjdBgI";
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
+  <style id="boot-critical-css">
+    html, body {
+      margin: 0;
+    }
+    #boot-loader {
+      position: fixed; inset: 0; z-index: 99999;
+      display: flex; align-items: center; justify-content: center;
+      background: #f5f6f8 !important;
+      color: #111827 !important;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    #boot-loader.hidden {
+      opacity: 0; pointer-events: none; visibility: hidden;
+      transition: opacity 0.25s ease;
+    }
+    .boot-loader-card { text-align: center; padding: 28px; }
+    .boot-loader-mark {
+      width: 56px; height: 56px; margin: 0 auto 16px;
+      border-radius: 16px; display: flex; align-items: center; justify-content: center;
+      background: linear-gradient(135deg, #6366f1, #4f46e5);
+      box-shadow: 0 12px 32px rgba(99,102,241,0.28);
+    }
+    .boot-loader-title {
+      font-size: 22px; font-weight: 700; letter-spacing: -0.02em;
+      color: #111827 !important;
+    }
+    .boot-loader-sub {
+      margin-top: 12px; display: flex; align-items: center; justify-content: center;
+      gap: 10px; color: #6b7280 !important; font-size: 14px;
+    }
+    .spinner {
+      width: 16px; height: 16px;
+      border: 2px solid rgba(99,102,241,0.2);
+      border-top-color: #6366f1;
+      border-radius: 50%;
+      animation: boot-spin 0.7s linear infinite;
+      display: inline-block; flex-shrink: 0;
+    }
+    @keyframes boot-spin { to { transform: rotate(360deg); } }
+    #boot-load-error {
+      display: none; position: fixed; inset: 0; z-index: 100000;
+      background: #f5f6f8 !important;
+      color: #111827 !important;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      align-items: center; justify-content: center; text-align: center; padding: 24px;
+    }
+    #boot-load-error.visible { display: flex; }
+    #boot-load-error h1 {
+      font-size: 20px; margin: 0 0 8px;
+      color: #111827 !important;
+    }
+    #boot-load-error p {
+      color: #6b7280 !important;
+      margin: 0 0 16px; max-width: 360px;
+    }
+    #boot-load-error button {
+      background: #6366f1; color: #fff; border: none; border-radius: 10px;
+      padding: 10px 18px; font-weight: 600; cursor: pointer;
+    }
+    #boot-load-error button:hover { background: #4f46e5; }
+  </style>
+  <link rel="stylesheet" href="stylesheet.css" id="app-stylesheet" />
+</head>
+<body>
+  
+  <div id="boot-load-error">
+    <div>
+      <h1>Failed to load</h1>
+      <p id="boot-load-error-detail">Could not load required files.</p>
+      <button type="button" onclick="location.reload()">Retry</button>
+    </div>
+  </div>
+
+  <div id="boot-loader">
+    <div class="boot-loader-card">
+      <div class="boot-loader-mark">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+        </svg>
+      </div>
+      <div class="boot-loader-title">Hermes</div>
+      <div class="boot-loader-sub"><span class="spinner"></span><span id="boot-loader-status">Checking your session…</span></div>
+    </div>
+  </div>
+  
+  <div class="call-overlay" id="call-overlay" aria-hidden="true">
+    <div class="call-overlay-header">
+      <div class="call-overlay-header-left">
+        <div class="call-overlay-title" id="call-overlay-title">Call</div>
+        <div class="call-overlay-sub" id="call-overlay-sub">Connecting…</div>
+      </div>
+      <div class="call-overlay-header-right">
+        <div class="call-layout-controls" id="call-layout-controls">
+          <button type="button" class="call-layout-btn" data-layout="focus" title="Focus view">Focus</button>
+          <button type="button" class="call-layout-btn active" data-layout="gallery" title="Gallery view">Gallery</button>
+        </div>
+        <select id="call-focus-select" class="call-focus-select" title="Who to focus">
+          <option value="auto">Auto focus</option>
+        </select>
+        <button class="call-ctrl-btn call-minimize-btn" id="call-overlay-minimize" title="Minimize">Minimize</button>
+      </div>
+    </div>
+    <div class="call-overlay-stage" id="call-overlay-stage">
+      <div class="call-connecting" id="call-connecting">
+        <div class="call-connecting-spinner"></div>
+        <div class="call-connecting-text" id="call-connecting-text">Connecting…</div>
+        <div class="call-connecting-sub" id="call-connecting-sub">Setting up your call</div>
+      </div>
+      <div class="call-recording-banner" id="call-recording-banner"><span class="call-recording-dot"></span> Recording in progress</div>
+      <div class="call-main-placeholder" id="call-main-placeholder">
+        <div class="call-main-placeholder-avatar" id="call-main-avatar"></div>
+        <div class="call-main-placeholder-name" id="call-main-name">Waiting…</div>
+      </div>
+      <video class="call-main-video" id="call-main-video" autoplay playsinline style="display:none;"></video>
+      <div class="call-grid" id="call-grid" style="display:none;"></div>
+      <div class="call-pip" id="call-pip" style="display:none;">
+        <div class="call-pip-avatar" id="call-pip-avatar" style="display:none;"></div>
+        <video id="call-pip-video" autoplay playsinline muted></video>
+        <div class="call-pip-label" id="call-pip-label"></div>
+      </div>
+    </div>
+    <div class="call-overlay-controls" id="call-overlay-controls">
+      <button class="call-ctrl-btn" id="call-ctrl-mute" title="Mute microphone">Mute</button>
+      <button class="call-ctrl-btn" id="call-ctrl-cam" title="Toggle camera" style="display:none;">Camera</button>
+      <button class="call-ctrl-btn" id="call-ctrl-share" title="Share your screen" style="display:none;">Share</button>
+      <button class="call-ctrl-btn" id="call-ctrl-record" title="Record this call">Record</button>
+      <button class="call-ctrl-btn danger" id="call-ctrl-leave" title="Leave call">End</button>
+    </div>
+    <button type="button" class="call-eye-btn call-eye-pip" id="call-toggle-pip" title="Show/hide self view" aria-label="Toggle self view"></button>
+    <button type="button" class="call-eye-btn call-eye-bar" id="call-toggle-bar" title="Show/hide controls" aria-label="Toggle controls"></button>
+  </div>
+
+  <div class="modal-backdrop more-themes-modal" id="more-themes-modal">
+    <div class="modal modal-wide more-themes-dialog">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title">More themes</div>
+          <div class="modal-subtitle">Pick a look — it replaces the current theme in your dropdown</div>
+        </div>
+        <button class="modal-close" id="more-themes-close">Close</button>
+      </div>
+      <div class="more-themes-body" id="more-themes-modal-grid"></div>
+    </div>
+  </div>
+
+  <div class="tutorial-overlay" id="tutorial-modal" aria-hidden="true">
+    <div class="tutorial-spotlight" id="tutorial-spotlight" aria-hidden="true"></div>
+    <div class="tutorial-card" id="tutorial-card" role="dialog" aria-modal="true" aria-labelledby="tutorial-step-title">
+      <div class="tutorial-card-header">
+        <div class="tutorial-card-header-text">
+          <div class="tutorial-card-kicker" id="tutorial-step-counter"></div>
+          <div class="tutorial-step-title" id="tutorial-step-title"></div>
+        </div>
+        <button type="button" class="tutorial-skip-link" id="tutorial-skip-top">Skip</button>
+      </div>
+      <div class="tutorial-step-icon" id="tutorial-step-icon"></div>
+      <div class="tutorial-step-desc" id="tutorial-step-desc"></div>
+      <div class="tutorial-dots" id="tutorial-dots"></div>
+      <div class="tutorial-footer">
+        <button type="button" class="settings-cancel" id="tutorial-skip-bottom">Skip tutorial</button>
+        <div class="tutorial-nav">
+          <button type="button" class="settings-cancel" id="tutorial-back" style="display:none;">Back</button>
+          <button type="button" class="settings-save" id="tutorial-next">Next</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<div class="app-shell">
+    <div class="top-bar">
+      <div class="top-bar-left">
+        <div class="brand-mark">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+          </svg>
+        </div>
+        <div class="top-bar-title">
+          <div class="top-bar-title-main">Hermes</div>
+          <div class="top-bar-title-sub" id="top-bar-subtitle">Not signed in</div>
+        </div>
+      </div>
+      <div class="top-bar-right">
+                <button class="icon-button dm-nav-button" id="dm-button" title="Direct messages" aria-label="Direct messages">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+          </svg>
+          <span class="dm-nav-label">DMs</span>
+        </button>
+        <button class="icon-button notification-bell-button" id="notification-bell-button" title="Notifications" aria-label="Notifications">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+          </svg>
+          <span class="notification-bell-dot" id="notification-bell-dot" style="display:none;"></span>
+        </button>
+        <div class="notification-bell-popover" id="notification-bell-popover" style="display:none;">
+          <div class="notification-bell-popover-row">
+            <span>Notifications</span>
+            <label class="toggle-switch">
+              <input type="checkbox" id="notification-bell-toggle" />
+              <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+            </label>
+          </div>
+          <div class="notification-bell-popover-hint" id="notification-bell-popover-hint">
+            Uses your default notification settings.
+          </div>
+          <button class="notification-bell-popover-link" id="notification-bell-more-link">More settings…</button>
+        </div>
+        <select id="theme-select" class="theme-select">
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+          <option value="midnight">Midnight</option>
+          <option value="ash">Ash</option>
+          <option value="__more__">More themes…</option>
+        </select>
+        <div id="user-pill" class="user-pill" style="display:none;">
+          <div class="user-pill-avatar" id="user-pill-avatar"></div>
+          <div class="user-pill-name" id="user-pill-name"></div>
+        </div>
+        <button id="logout-button" class="logout-button" style="display:none;">Sign out</button>
+      </div>
+    </div>
+
+    <div class="app-frame">
+
+      <div class="drawer-backdrop" id="drawer-backdrop"></div>
+
+<div class="panel drawer drawer-left" id="channels-drawer">
+  <div class="panel-header">
+    <div class="channel-list-header">
+      <div class="channel-list-header-main">
+        <div class="channel-server-name" id="current-server-name">No server</div>
+        <div class="channel-server-meta">
+          <span id="current-server-meta">Select a server</span>
+        </div>
+      </div>
+      <div class="channel-list-actions">
+        <button class="icon-button" id="server-mute-button" title="Mute server notifications" aria-label="Mute server notifications" style="display:none;">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        </button>
+        <button class="icon-button" id="server-leave-button" title="Leave server" aria-label="Leave server" style="display:none;">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        </button>
+        <button class="icon-button" id="server-admin-panel-button" title="Server admin panel" aria-label="Server admin panel" style="display:none;">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+        <button class="icon-button" id="browse-servers-button" title="Browse public servers" aria-label="Browse public servers">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+        </button>
+        <button class="icon-button" id="create-server-button" title="Create server">+</button>
+      </div>
+    </div>
+  </div>
+  <div class="panel-body">
+    <div class="server-list" id="server-list"></div>
+    <div class="channel-list-subheader">
+      <span class="channel-list-subheader-label">Channels</span>
+      <button class="icon-button icon-button-sm" id="create-channel-button" title="Create channel" style="display:none;">+</button>
+    </div>
+    <div class="scroll-y channel-list" id="channel-list"></div>
+  </div>
+</div>
+      <div class="panel">
+        <div class="chat-panel">
+          <div class="chat-header">
+            <div class="chat-header-main">
+              <button class="icon-button chat-drawer-toggle" id="channels-drawer-toggle" title="Channels" aria-label="Channels">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="3" y1="6" x2="21" y2="6"/>
+                  <line x1="3" y1="12" x2="21" y2="12"/>
+                  <line x1="3" y1="18" x2="21" y2="18"/>
+                </svg>
+              </button>              <div>
+                <div class="chat-channel-name">
+                  <span id="chat-channel-prefix">#</span>
+                  <span id="chat-channel-name">No channel</span>
+                </div>
+                <div class="chat-channel-meta">
+                  <span id="chat-channel-meta">Select a channel to start</span>
+                </div>
+              </div>
+            </div>
+            <div class="chat-header-actions">
+              <span class="badge" id="chat-connection-status">Idle</span>
+              <button class="icon-button chat-drawer-toggle" id="members-drawer-toggle" title="Members" aria-label="Members">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                  <circle cx="9" cy="7" r="4"/>
+                  <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                </svg>
+              </button>            </div>
+          </div>
+          <div class="voice-bar" id="voice-bar">
+            <div class="voice-bar-main">
+              <div class="voice-bar-label" id="voice-bar-label">Connecting...</div>
+              <div class="voice-bar-participants" id="voice-bar-participants"></div>
+            </div>
+            <div class="voice-bar-controls">
+              <button class="voice-control-button" id="voice-mute-button" title="Mute" aria-label="Mute">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+              </button>
+              <button class="voice-control-button voice-control-danger" id="voice-leave-button" title="Leave voice">Leave</button>
+            </div>
+          </div>
+          <div class="voice-stage" id="voice-stage">
+            <div class="voice-stage-grid" id="voice-stage-grid"></div>
+          </div>
+          <div class="chat-body" id="chat-body">
+            <div class="chat-drop-overlay" id="chat-drop-overlay">
+              <div class="chat-drop-overlay-inner">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                <span>Drop image to attach</span>
+              </div>
+            </div>
+            <div class="report-review-banner" id="report-review-banner" style="display:none;">
+              <span class="report-review-banner-text">Reviewing report</span>
+              <div class="report-review-banner-actions">
+                <button class="identity-action-button identity-action-button-danger" id="report-review-ban-button" style="display:none;">Ban reported user</button>
+                <button class="identity-action-button identity-action-button-danger" id="report-review-ban-reporter-button" style="display:none;">Ban reporter</button>
+                <button class="identity-action-button" id="report-review-dismiss-button">Dismiss</button>
+                <button class="identity-action-button" id="report-review-resolve-button">Mark as resolved</button>
+              </div>
+            </div>
+            <div class="message-list" id="message-list"></div>
+            <div class="chat-input-area">
+              <div class="reply-preview-bar" id="reply-preview-bar" style="display:none;">
+                <span id="reply-preview-text"></span>
+                <button class="reply-preview-cancel" id="reply-preview-cancel" title="Cancel reply" aria-label="Cancel reply">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+              </div>
+              <div class="attachment-preview" id="attachment-preview" style="display:none;"></div>
+              <div class="chat-input-row">
+                <div class="chat-input-shell">
+                  <textarea id="chat-input" class="chat-input" placeholder="Message" autocomplete="off" rows="1"></textarea>
+                  <div class="chat-input-tools">
+                    <input type="file" id="attachment-input" style="display:none;" />
+                    <button class="icon-button" id="attachment-button" title="Upload file" aria-label="Upload file">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                    </button>
+                  </div>
+                </div>
+                <button class="chat-send-button" id="chat-send-button">
+                  <span>Send</span>
+                </button>
+              </div>
+              <div class="chat-input-meta">
+                <span>Enter to send, Shift+Enter for new line</span>
+                <span id="chat-input-hint"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel drawer drawer-right" id="user-panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            Members
+          </div>
+          <div class="channel-list-actions">
+            <button class="icon-button" id="admin-dashboard-button" title="Admin dashboard" aria-label="Admin dashboard" style="display:none;">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="admin-search-bar">
+            <input type="text" id="member-search-input" class="settings-input" placeholder="Search members…" />
+          </div>
+          <div class="scroll-y user-list" id="user-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="auth-overlay" id="auth-overlay">
+    <div class="auth-card">
+      <div class="auth-header">
+        <div class="auth-title">
+          <div class="auth-title-main">Welcome</div>
+          <div class="auth-title-sub">Sign in to continue</div>
+        </div>
+        <div class="auth-tabs">
+          <button class="auth-tab active" id="auth-tab-signin">Sign in</button>
+          <button class="auth-tab" id="auth-tab-signup">Sign up</button>
+        </div>
+      </div>
+
+      <div class="auth-init-error" id="auth-init-error"></div>
+
+      <div style="text-align:center; margin-bottom:4px;">
+        <button type="button" id="auth-support-link" class="auth-link-button">Need help? Contact support</button>
+      </div>
+
+      <div class="auth-form" id="auth-form-signin">
+        <div class="auth-field">
+          <div class="auth-label">Email</div>
+          <div class="auth-input-shell">
+            <input id="signin-email" class="auth-input" type="email" placeholder="you@example.com" autocomplete="email" />
+          </div>
+        </div>
+        <div class="auth-field">
+          <div class="auth-label">Password</div>
+          <div class="auth-input-shell">
+            <input id="signin-password" class="auth-input" type="password" placeholder="Password" autocomplete="current-password" />
+          </div>
+          <div style="text-align:right; margin-top:6px;">
+            <button type="button" id="auth-forgot-password-link" class="auth-link-button">Forgot password?</button>
+          </div>
+        </div>
+        <div class="auth-actions">
+          <button class="auth-primary-button" id="signin-submit">Sign in</button>
+          <div class="auth-oauth-row">
+            <button class="auth-oauth-button" id="signin-github">GitHub</button>
+            <button class="auth-oauth-button" id="signin-google">Google</button>
+          </div>
+        </div>
+        <div class="auth-footer">
+          <span id="auth-error-signin" class="auth-error"></span>
+        </div>
+      </div>
+      <div class="auth-form" id="auth-form-signup" style="display:none;">
+        <div class="auth-field auth-field-avatar">
+          <div class="avatar-upload" id="signup-avatar-upload" tabindex="0" role="button" aria-label="Upload profile picture">
+            <div class="avatar-upload-preview" id="signup-avatar-preview">
+              <svg viewBox="0 0 40 40" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+                <defs>
+                  <linearGradient id="sig-default-avatar-grad" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#334155"/>
+                    <stop offset="100%" stop-color="#1e293b"/>
+                  </linearGradient>
+                </defs>
+                <rect width="40" height="40" fill="url(#sig-default-avatar-grad)"/>
+                <circle cx="20" cy="16" r="7" fill="#64748b"/>
+                <path d="M6 36c0-8 6.3-13 14-13s14 5 14 13" fill="#64748b"/>
+              </svg>
+            </div>
+            <div class="avatar-upload-badge">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            </div>
+            <input id="signup-avatar" type="file" accept="image/*" />
+          </div>
+          <div class="avatar-upload-hint">Add a profile picture <span>(optional)</span></div>
+        </div>
+        <div class="auth-field">
+          <div class="auth-label">Email</div>
+          <div class="auth-input-shell">
+            <input id="signup-email" class="auth-input" type="email" placeholder="you@example.com" autocomplete="email" />
+          </div>
+        </div>
+        <div class="auth-field">
+          <div class="auth-label">Password</div>
+          <div class="auth-input-shell">
+            <input id="signup-password" class="auth-input" type="password" placeholder="Password" autocomplete="new-password" />
+          </div>
+        </div>
+        <div class="auth-field">
+          <div class="auth-label">Username</div>
+          <div class="auth-input-shell">
+            <input id="signup-username" class="auth-input" type="text" placeholder="username" autocomplete="off" />
+          </div>
+        </div>
+        <div class="auth-actions">
+          <button class="auth-primary-button" id="signup-submit">Create account</button>
+          <div class="auth-oauth-row">
+            <button class="auth-oauth-button" id="signup-github">GitHub</button>
+            <button class="auth-oauth-button" id="signup-google">Google</button>
+          </div>
+        </div>
+        <div class="auth-footer">
+          <span id="auth-error-signup" class="auth-error"></span>
+          <div id="auth-confirm-signup" class="auth-confirm"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="forgot-password-modal" style="display:none;">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title">Reset your password</div>
+          <div class="modal-subtitle">We'll email you a link to set a new one</div>
+        </div>
+        <button class="modal-close" id="forgot-password-close">Close</button>
+      </div>
+      <div class="modal-body">
+        <div class="settings-row">
+          <div class="settings-label">Email</div>
+          <input id="forgot-password-email" class="settings-input" type="email" autocomplete="email" placeholder="you@example.com" />
+        </div>
+        <div class="auth-error" id="forgot-password-error"></div>
+        <div class="auth-confirm" id="forgot-password-confirm"></div>
+      </div>
+      <div class="settings-actions">
+        <button class="settings-cancel" id="forgot-password-cancel">Cancel</button>
+        <button class="settings-save" id="forgot-password-send">Send reset link</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="recovery-password-modal" style="display:none;">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title">Set a new password</div>
+          <div class="modal-subtitle">Choose a new password for your account</div>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="settings-row">
+          <div class="settings-label">New Password</div>
+          <input id="recovery-password-new" class="settings-input" type="password" autocomplete="new-password" />
+        </div>
+        <div class="settings-row">
+          <div class="settings-label">Confirm New Password</div>
+          <input id="recovery-password-confirm" class="settings-input" type="password" autocomplete="new-password" />
+        </div>
+        <div class="auth-error" id="recovery-password-error"></div>
+      </div>
+      <div class="settings-actions">
+        <button class="settings-save" id="recovery-password-save" style="width:100%;">Set new password</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="support-modal" style="display:none;">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title">Contact support</div>
+          <div class="modal-subtitle">Tell us what's going wrong and we'll get back to you</div>
+        </div>
+        <button class="modal-close" id="support-close">Close</button>
+      </div>
+      <div class="modal-body">
+        <div class="settings-row">
+          <div class="settings-label">Account name <span style="font-weight:400;">(if you have one)</span></div>
+          <input id="support-account-name" class="settings-input" type="text" placeholder="Your username" />
+        </div>
+        <div class="settings-row">
+          <div class="settings-label">Your email <span style="font-weight:400;">(for us to reply to)</span></div>
+          <input id="support-email" class="settings-input" type="email" placeholder="you@example.com" />
+        </div>
+        <div class="settings-row">
+          <div class="settings-label">What's the problem?</div>
+          <textarea id="support-message" class="settings-textarea" style="min-height:120px;" placeholder="Describe the issue you're running into..."></textarea>
+        </div>
+        <div class="auth-error" id="support-error"></div>
+        <div class="auth-confirm" id="support-confirm"></div>
+      </div>
+      <div class="settings-actions">
+        <button class="settings-cancel" id="support-cancel">Cancel</button>
+        <button class="settings-save" id="support-send">Send</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="settings-modal">
+    <div class="modal modal-tall settings-modal-inner">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title">Settings</div>
+          <div class="modal-subtitle">Manage your profile, account, and notifications</div>
+        </div>
+        <button class="modal-close" id="settings-close">Close</button>
+      </div>
+      <div class="settings-layout">
+        <div class="settings-sidebar" id="settings-sidebar">
+          <button class="settings-nav-item active" data-settings-tab="general">General</button>
+          <button class="settings-nav-item" data-settings-tab="appearance">Appearance</button>
+          <button class="settings-nav-item" data-settings-tab="account">Account</button>
+          <button class="settings-nav-item" data-settings-tab="notifications">Notifications</button>
+          <div class="settings-nav-divider"></div>
+          <button class="settings-nav-item settings-nav-item-danger" data-settings-tab="danger">Danger Zone</button>
+        </div>
+        <div class="settings-panels">
+
+          <div class="settings-panel active" data-settings-panel="general">
+            <div class="settings-row settings-row-avatar">
+              <div class="avatar-upload" id="settings-avatar-upload" tabindex="0" role="button" aria-label="Change profile picture">
+                <div class="avatar-upload-preview" id="settings-avatar-preview"></div>
+                <div class="avatar-upload-badge">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                </div>
+                <input id="settings-avatar" type="file" accept="image/*" />
+              </div>
+              <div class="avatar-upload-hint">Click to change your profile picture</div>
+            </div>
+            <div class="settings-row">
+              <div class="settings-label">Username</div>
+              <input id="settings-username" class="settings-input" type="text" />
+            </div>
+            <div class="settings-row">
+              <div class="settings-label">Bio</div>
+              <textarea id="settings-bio" class="settings-textarea"></textarea>
+            </div>
+            <div class="settings-actions" style="padding:16px 0 0; border-top:1px solid var(--border); margin-top:4px;">
+              <button class="settings-cancel" id="settings-cancel">Cancel</button>
+              <button class="settings-save" id="settings-save">Save</button>
+            </div>
+          </div>
+
+          <div class="settings-panel" data-settings-panel="appearance">
+            <div class="settings-panel-section">
+              <div class="settings-panel-heading">Theme</div>
+              <div class="settings-row">
+                                <select id="settings-theme" class="settings-input">
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                  <option value="midnight">Midnight</option>
+                  <option value="ash">Ash</option>
+                  <option value="__more__">More themes…</option>
+                </select>
+                <div id="more-themes-grid" class="more-themes-grid" style="display:none;"></div>
+              </div>
+              
+              <div class="settings-row">
+                <div class="settings-label">Accent color</div>
+                <div class="color-picker-card" id="accent-picker-card">
+                  <div class="color-picker-preview" id="accent-preview"></div>
+                  <div class="color-picker-modes">
+                    <button type="button" class="color-mode-btn active" data-mode="solid" data-target="accent">Solid</button>
+                    <button type="button" class="color-mode-btn" data-mode="gradient" data-target="accent">Gradient</button>
+                  </div>
+                  <div class="color-picker-stops" id="accent-stops">
+                    <label class="color-stop">
+                      <span>Color</span>
+                      <input id="settings-accent-color" type="color" class="color-swatch-input" />
+                    </label>
+                    <label class="color-stop accent-stop-2" style="display:none;">
+                      <span>End</span>
+                      <input id="settings-accent-color-2" type="color" class="color-swatch-input" />
+                    </label>
+                  </div>
+                  <input type="checkbox" id="settings-accent-gradient" style="display:none;" />
+                  <button type="button" id="settings-accent-reset" class="settings-cancel settings-cancel-compact">Reset to theme</button>
+                </div>
+                <div class="form-field-hint">Solid or gradient accent. Custom colors switch the theme to Custom.</div>
+              </div>
+              <div class="settings-row">
+                <div class="settings-label">Background color</div>
+                <div class="color-picker-card" id="bg-picker-card">
+                  <div class="color-picker-preview" id="bg-preview"></div>
+                  <div class="color-picker-modes">
+                    <button type="button" class="color-mode-btn active" data-mode="solid" data-target="bg">Solid</button>
+                    <button type="button" class="color-mode-btn" data-mode="gradient" data-target="bg">Gradient</button>
+                  </div>
+                  <div class="color-picker-stops" id="bg-stops">
+                    <label class="color-stop">
+                      <span>Color</span>
+                      <input id="settings-bg-color" type="color" class="color-swatch-input" />
+                    </label>
+                    <label class="color-stop bg-stop-2" style="display:none;">
+                      <span>End</span>
+                      <input id="settings-bg-color-2" type="color" class="color-swatch-input" />
+                    </label>
+                  </div>
+                  <input type="checkbox" id="settings-bg-gradient" style="display:none;" />
+                  <button type="button" id="settings-bg-reset" class="settings-cancel settings-cancel-compact">Reset</button>
+                </div>
+                <div class="form-field-hint">App canvas background. Gradient blends smoothly across the UI.</div>
+              </div>
+            </div>
+
+            <div class="settings-panel-section">
+              <div class="settings-panel-heading">Chat background</div>
+              <div class="form-field-hint settings-section-intro">A background image behind your chat messages.</div>
+              <div class="settings-row settings-row-avatar">
+                <div class="avatar-upload avatar-upload-background" id="settings-background-upload" tabindex="0" role="button" aria-label="Change chat background">
+                  <div class="avatar-upload-preview" id="settings-background-preview"></div>
+                  <div class="avatar-upload-badge">
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                  </div>
+                  <input id="settings-background" type="file" accept="image/*" />
+                </div>
+                <div class="avatar-upload-hint">Click to upload a background image</div>
+                <button type="button" id="settings-background-remove" class="settings-cancel settings-cancel-compact settings-push-right">Remove</button>
+              </div>
+            </div>
+
+            <div class="settings-panel-section">
+              <div class="settings-panel-heading">Message text</div>
+              <div class="form-field-hint settings-section-intro">Controls the color of chat message text. Auto picks light or dark from your current background (theme, custom colors, or image).</div>
+              <div class="settings-row">
+                <div class="settings-label">Text color</div>
+                <select id="settings-text-mode" class="settings-input">
+                  <option value="auto">Auto-detect from background</option>
+                  <option value="light">Light text</option>
+                  <option value="dark">Dark text</option>
+                  <option value="custom">Custom color</option>
+                </select>
+              </div>
+              <div class="settings-row" id="settings-custom-text-color-row" style="display:none;">
+                <div class="settings-label">Custom text color</div>
+                <input id="settings-custom-text-color" type="color" class="color-swatch-input" />
+              </div>
+            </div>
+
+            <div class="settings-panel-section">
+              <div class="settings-panel-heading">Layout</div>
+              <div class="settings-row">
+                <div class="settings-label">Message density</div>
+                <select id="settings-density" class="settings-input">
+                  <option value="comfortable">Comfortable</option>
+                  <option value="compact">Compact</option>
+                </select>
+              </div>
+              <div class="settings-row">
+                <div class="settings-label">Corner style</div>
+                <select id="settings-corners" class="settings-input">
+                  <option value="rounded">Rounded</option>
+                  <option value="sharp">Sharp</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="settings-actions" style="padding:16px 0 0; border-top:1px solid var(--border); margin-top:4px;">
+              <button class="settings-cancel" id="settings-appearance-cancel">Cancel</button>
+              <button class="settings-save" id="settings-appearance-save">Save</button>
+            </div>
+          </div>
+
+          <div class="settings-panel" data-settings-panel="account">
+            <div class="settings-panel-section">
+              <div class="settings-panel-heading">Email</div>
+              <div class="settings-row">
+                <input id="settings-email" class="settings-input" type="email" autocomplete="email" />
+                <button id="settings-update-email-button" class="settings-save" style="width:100%; margin-top:6px;">Update Email</button>
+                <div class="form-field-hint" style="margin-top:6px;">Changing this sends a confirmation link to the new address — the change won't take effect until you click it.</div>
+              </div>
+            </div>
+
+            <div class="settings-panel-section">
+              <div class="settings-panel-heading">Change Password</div>
+              <div class="settings-row">
+                <div class="settings-label">Current Password</div>
+                <input id="password-current" class="settings-input" type="password" />
+              </div>
+              <div class="settings-row">
+                <div class="settings-label">New Password</div>
+                <input id="password-new" class="settings-input" type="password" />
+              </div>
+              <div class="settings-row">
+                <div class="settings-label">Confirm New Password</div>
+                <input id="password-confirm" class="settings-input" type="password" />
+              </div>
+              <button id="password-save" class="settings-save" style="width:100%;">Update password</button>
+            </div>
+
+            <div class="settings-panel-section">
+              <div class="settings-panel-heading">Sign-in methods</div>
+              <div class="identity-badges" id="identity-badges"></div>
+              <div class="identity-actions" id="identity-oauth-actions"></div>
+              <div id="identity-set-password" style="display:none;">
+                <div class="form-field-hint" style="margin-bottom:6px;">
+                  Your account doesn't have a password yet (you signed up with a provider). Set one so you can also sign in with email + password.
+                </div>
+                <input id="identity-new-password" class="settings-input" type="password" placeholder="New password" style="margin-bottom:6px;" />
+                <input id="identity-confirm-password" class="settings-input" type="password" placeholder="Confirm password" style="margin-bottom:6px;" />
+                <button id="identity-set-password-button" class="settings-save" style="width:100%;">Set password</button>
+              </div>
+            </div>
+
+            <div class="settings-panel-section">
+              <div class="settings-panel-heading">Support</div>
+              <button id="open-support-modal" class="settings-save" style="width:100%;">Contact Support</button>
+            </div>
+          </div>
+
+          <div class="settings-panel" data-settings-panel="notifications">
+            <div class="settings-row">
+              <div class="push-status-row">
+                <span class="push-status-dot" id="notification-push-status-dot"></span>
+                <span id="notification-push-status-text">Checking push notification status…</span>
+              </div>
+              <button id="notification-enable-push" class="settings-save" style="width:100%; margin-top:8px; display:inline-flex; align-items:center; justify-content:center; gap:8px;">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                Enable browser push notifications
+              </button>
+              <div class="form-field-hint" id="notification-push-hint" style="margin-top:6px;">Your browser will ask for permission. You can revoke it anytime from your browser's site settings.</div>
+            </div>
+
+            <div class="form-field">
+              <div class="form-field-row">
+                <div>
+                  <div class="settings-label">Direct messages</div>
+                  <div class="form-field-hint">New DMs from anyone</div>
+                </div>
+                <label class="toggle-switch">
+                  <input type="checkbox" id="notif-dms-enabled" />
+                  <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                </label>
+              </div>
+            </div>
+            <div class="form-field">
+              <div class="form-field-row">
+                <div>
+                  <div class="settings-label">Calls</div>
+                  <div class="form-field-hint">Someone calling you in a DM</div>
+                </div>
+                <label class="toggle-switch">
+                  <input type="checkbox" id="notif-calls-enabled" />
+                  <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                </label>
+              </div>
+            </div>
+            <div class="form-field">
+              <div class="form-field-row">
+                <div>
+                  <div class="settings-label">Channel messages</div>
+                  <div class="form-field-hint">Every message in servers you're in (off = only mute/unmute individual servers or channels below matters)</div>
+                </div>
+                <label class="toggle-switch">
+                  <input type="checkbox" id="notif-channel-messages-enabled" />
+                  <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                </label>
+              </div>
+            </div>
+            <div class="form-field">
+              <div class="form-field-row">
+                <div>
+                  <div class="settings-label">Mentions</div>
+                  <div class="form-field-hint">When someone @mentions you, even in a channel you've otherwise turned off</div>
+                </div>
+                <label class="toggle-switch">
+                  <input type="checkbox" id="notif-mentions-enabled" />
+                  <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <div class="settings-label">Muted servers</div>
+              <div id="notif-muted-servers-list" class="notif-muted-list"></div>
+            </div>
+            <div class="settings-row">
+              <div class="settings-label">Muted channels</div>
+              <div id="notif-muted-channels-list" class="notif-muted-list"></div>
+            </div>
+            <div class="settings-row">
+              <div class="settings-label">Muted conversations</div>
+              <div id="notif-muted-conversations-list" class="notif-muted-list"></div>
+            </div>
+
+            <div class="settings-actions" style="padding:16px 0 0; border-top:1px solid var(--border); margin-top:4px;">
+              <button class="settings-save" id="notification-settings-save" style="width:100%;">Save notification preferences</button>
+            </div>
+          </div>
+
+          <div class="settings-panel" data-settings-panel="danger">
+            <div class="settings-panel-heading">Danger Zone</div>
+            <div class="danger-zone-box">
+              <div>
+                <div class="danger-zone-box-title">Sign out</div>
+                <div class="danger-zone-box-hint">Sign out on this device.</div>
+              </div>
+              <button class="danger-button" id="danger-sign-out-button">Sign out</button>
+            </div>
+            <div class="danger-zone-box">
+              <div>
+                <div class="danger-zone-box-title">Delete account</div>
+                <div class="danger-zone-box-hint">Permanently delete your account and profile. This can't be undone.</div>
+              </div>
+              <button class="danger-button danger-button-solid" id="danger-delete-account-button">Delete account</button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="view-profile-modal">
+    <div class="modal" style="max-width:380px;">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title">Profile</div>
+        </div>
+        <button class="modal-close" id="view-profile-close">Close</button>
+      </div>
+      <div class="modal-body">
+        <div class="view-profile-header">
+          <div class="avatar-upload-preview" id="view-profile-avatar" style="width:72px;height:72px;"></div>
+          <div>
+            <div class="view-profile-username" id="view-profile-username"></div>
+            <div class="view-profile-role" id="view-profile-role"></div>
+          </div>
+        </div>
+        <div class="settings-row">
+          <div class="settings-label">Bio</div>
+          <div class="view-profile-bio" id="view-profile-bio"></div>
+        </div>
+        <div class="settings-row" id="view-profile-joined-row">
+          <div class="settings-label">Member since</div>
+          <div id="view-profile-joined"></div>
+        </div>
+        <div class="settings-row" id="view-profile-ban-row" style="display:none;">
+          <div class="settings-label">Ban status</div>
+          <div class="view-profile-ban-reason" id="view-profile-ban-reason"></div>
+        </div>
+      </div>
+      <div class="settings-actions" id="view-profile-actions">
+        <button class="identity-action-button identity-action-button-danger" id="view-profile-ban-button" style="display:none;">Ban</button>
+        <button class="settings-save" id="view-profile-dm-button">Message</button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="form-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title" id="form-modal-title">Title</div>
+          <div class="modal-subtitle" id="form-modal-subtitle"></div>
+        </div>
+        <button class="modal-close" id="form-modal-close">Close</button>
+      </div>
+      <div class="modal-body" id="form-modal-body"></div>
+      <div class="settings-actions">
+        <button class="settings-cancel" id="form-modal-cancel">Cancel</button>
+        <button class="settings-save" id="form-modal-submit">Save</button>
+      </div>
+      <div class="auth-error" id="form-modal-error"></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="browse-servers-modal">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title">Browse public servers</div>
+          <div class="modal-subtitle">Join any server that's open to everyone</div>
+        </div>
+        <button class="modal-close" id="browse-servers-close">Close</button>
+      </div>
+      <div class="admin-search-bar">
+        <input type="text" id="public-server-search-input" class="settings-input" placeholder="Search servers…" />
+      </div>
+      <div class="modal-body public-server-list" id="public-server-list">
+        <div class="empty-state-small"><span class="spinner"></span>Loading...</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="my-servers-modal">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title">Your servers</div>
+          <div class="modal-subtitle">Servers you've joined</div>
+        </div>
+        <button class="modal-close" id="my-servers-close">Close</button>
+      </div>
+      <div class="admin-search-bar">
+        <input type="text" id="my-servers-search-input" class="settings-input" placeholder="Search your servers…" />
+      </div>
+      <div class="modal-body public-server-list" id="my-servers-list">
+        <div class="empty-state-small">No servers yet.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="server-admin-modal">
+    <div class="modal modal-wide modal-tall">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title">Server admin panel</div>
+          <div class="modal-subtitle" id="server-admin-subtitle">Manage this server</div>
+        </div>
+        <button class="modal-close" id="server-admin-close">Close</button>
+      </div>
+      <div class="admin-tabs">
+        <button class="server-admin-tab active" data-server-admin-tab="channels">Channels</button>
+        <button class="server-admin-tab" data-server-admin-tab="members">Members</button>
+        <button class="server-admin-tab" data-server-admin-tab="invites">Invites</button>
+        <button class="server-admin-tab" data-server-admin-tab="filtering">Filtering</button>
+      </div>
+      <div class="admin-search-bar" id="server-admin-member-search-bar" style="display:none;">
+        <input type="text" id="server-admin-member-search-input" class="settings-input" placeholder="Search members…" />
+      </div>
+      <div class="modal-body admin-panel-body" id="server-admin-channels-panel"></div>
+      <div class="modal-body admin-panel-body" id="server-admin-members-panel" style="display:none;"></div>
+      <div class="modal-body admin-panel-body" id="server-admin-invites-panel" style="display:none;"></div>
+      <div class="modal-body admin-panel-body" id="server-admin-filtering-panel" style="display:none;">
+        <div class="form-field">
+          <div class="form-field-row">
+            <div>
+              <div class="settings-label">Enable message filtering</div>
+              <div class="form-field-hint">Off by default. When on, filtered words/phrases are replaced automatically when messages are sent or edited.</div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="server-admin-filter-enabled" />
+              <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+            </label>
+          </div>
+        </div>
+        <div class="form-field">
+          <div class="form-field-row">
+            <div>
+              <div class="settings-label">Use basic filter list</div>
+              <div class="form-field-hint">Applies the site-wide basic word/phrase list on top of this server's custom filters.</div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="server-admin-filter-use-basic" />
+              <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="settings-panel-heading" style="margin-top:8px;">Custom filters</div>
+        <div class="server-admin-filter-add-row">
+          <div class="form-field">
+            <div class="settings-label">Word or phrase</div>
+            <input type="text" id="server-admin-filter-phrase" class="settings-input" placeholder="e.g. badword" />
+          </div>
+          <div class="form-field">
+            <div class="settings-label">Replacement</div>
+            <input type="text" id="server-admin-filter-replacement" class="settings-input" placeholder="e.g. ****" />
+          </div>
+          <button class="settings-save" id="server-admin-filter-add" style="white-space:nowrap;">Add filter</button>
+        </div>
+        <div id="server-admin-filters-list" style="margin-top:12px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="admin-dashboard-modal">
+    <div class="modal modal-wider modal-tall">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title">Admin dashboard</div>
+          <div class="modal-subtitle">Manage users and servers platform-wide</div>
+        </div>
+        <button class="modal-close" id="admin-dashboard-close">Close</button>
+      </div>
+      <div class="admin-tabs">
+        <button class="admin-tab active" data-tab="users">Users</button>
+        <button class="admin-tab" data-tab="servers">Servers</button>
+        <button class="admin-tab" data-tab="reports">Reports</button>
+        <button class="admin-tab" data-tab="ban-requests">Ban requests</button>
+      </div>
+      <div class="admin-search-bar" id="admin-user-search-bar">
+        <input type="text" id="admin-user-search-input" class="settings-input" placeholder="Search users…" />
+      </div>
+      <div class="admin-search-bar" id="admin-server-search-bar" style="display:none;">
+        <input type="text" id="admin-server-search-input" class="settings-input" placeholder="Search servers…" />
+      </div>
+      <div class="modal-body admin-panel-body" id="admin-users-panel"></div>
+      <div class="modal-body admin-panel-body" id="admin-servers-panel" style="display:none;"></div>
+      <div class="modal-body admin-panel-body" id="admin-reports-panel" style="display:none;"></div>
+      <div class="modal-body admin-panel-body" id="admin-ban-requests-panel" style="display:none;"></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="invites-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title">Invite people</div>
+          <div class="modal-subtitle" id="invites-modal-subtitle">Share a link to let others join</div>
+        </div>
+        <button class="modal-close" id="invites-close">Close</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row" style="display:flex; gap:8px; margin-bottom:10px;">
+          <select id="invite-expiry-select" class="settings-input" style="flex:1;">
+            <option value="">No expiry</option>
+            <option value="1">1 hour</option>
+            <option value="24">1 day</option>
+            <option value="168">7 days</option>
+            <option value="720">30 days</option>
+          </select>
+          <input
+            id="invite-max-uses-input"
+            class="settings-input"
+            type="number"
+            min="1"
+            placeholder="Max uses (optional)"
+            style="flex:1;"
+          />
+        </div>
+        <button class="settings-save" id="create-invite-button" style="width:100%; margin-bottom:10px;">
+          Create invite link
+        </button>
+        <div id="invites-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="dm-modal">
+    <div class="modal modal-wide modal-tall dm-modal-inner">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title">Direct messages</div>
+          <div class="modal-subtitle">Private conversations</div>
+        </div>
+        <button class="modal-close" id="dm-close">Close</button>
+      </div>
+      <div class="dm-body">
+        <div class="dm-conversation-list">
+          <div class="dm-search-wrap">
+            <input class="dm-search-input" id="dm-search-input" type="text" placeholder="Search username..." />
+            <div class="dm-search-results" id="dm-search-results"></div>
+          </div>
+          <div id="dm-conversation-items"></div>
+        </div>
+        <div class="dm-chat-pane">
+          <div class="dm-chat-header">
+            <span id="dm-chat-header">Select a conversation</span>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button class="identity-action-button" id="dm-call-button" style="display:none;" title="Voice call">Call</button>
+              <button class="identity-action-button" id="dm-video-call-button" style="display:none;" title="Video call">Video</button>
+            </div>
+          </div>
+          <div class="voice-bar" id="dm-voice-bar">
+            <div class="voice-bar-main">
+              <div class="voice-bar-label" id="dm-voice-bar-label">Connecting...</div>
+              <div class="voice-bar-participants" id="dm-voice-bar-participants"></div>
+            </div>
+            <div class="voice-bar-controls dm-call-extra-controls">
+              <button class="voice-control-button" id="dm-voice-mute-button" title="Mute" aria-label="Mute">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+              </button>
+              <button class="voice-control-button" id="dm-video-toggle-button" style="display:none;" title="Toggle camera" aria-label="Toggle camera">Cam</button>
+              <button class="voice-control-button" id="dm-screen-share-button" style="display:none;" title="Share screen" aria-label="Share screen">Share</button>
+              <button class="voice-control-button" id="dm-record-button" title="Record call" aria-label="Record call">Rec</button>
+              <button class="voice-control-button voice-control-danger" id="dm-voice-leave-button" title="Leave call">Leave</button>
+            </div>
+          </div>
+          <div class="dm-message-list" id="dm-message-list"></div>
+          <div class="reply-preview-bar" id="dm-reply-preview-bar" style="display:none;">
+            <span id="dm-reply-preview-text"></span>
+            <button class="reply-preview-cancel" id="dm-reply-preview-cancel" title="Cancel reply" aria-label="Cancel reply">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+          <div class="dm-input-row">
+            <textarea class="dm-input" id="dm-input" placeholder="Message..." rows="1"></textarea>
+            <button class="chat-send-button" id="dm-send-button">Send</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="context-menu" id="message-context-menu"></div>
+  <div class="context-menu" id="user-context-menu"></div>
+  <div class="context-menu" id="server-context-menu"></div>
+
+  <div class="toast-container" id="toast-container"></div>
+
+  <script>
+    (function () {
+      var statusEl = document.getElementById("boot-loader-status");
+      function setStatus(t) { if (statusEl) statusEl.textContent = t; }
+      function fail(msg) {
+        var err = document.getElementById("boot-load-error");
+        var detail = document.getElementById("boot-load-error-detail");
+        if (detail) detail.textContent = msg || "Could not load required files.";
+        if (err) err.classList.add("visible");
+        var boot = document.getElementById("boot-loader");
+        if (boot) boot.classList.add("hidden");
+      }
+      setStatus("Loading styles…");
+      var cssLink = document.getElementById("app-stylesheet");
+      var cssReady = false;
+      var jsReady = false;
+      var failed = false;
+      function tryGo() {
+        if (failed) return;
+        if (cssReady && jsReady) setStatus("Starting…");
+      }
+      if (cssLink) {
+        cssLink.onload = function () { cssReady = true; tryGo(); };
+        cssLink.onerror = function () { failed = true; fail("Failed to load stylesheet.css"); };
+        // cached stylesheet may already be loaded
+        if (cssLink.sheet) { cssReady = true; }
+      } else {
+        cssReady = true;
+      }
+      setStatus("Loading app…");
+      var s = document.createElement("script");
+      s.src = "script.js";
+      s.async = false;
+      s.onload = function () { jsReady = true; tryGo(); };
+      s.onerror = function () { failed = true; fail("Failed to load script.js"); };
+      document.head.appendChild(s);
+      // timeout safety
+      setTimeout(function () {
+        if (!cssReady || !jsReady) {
+          failed = true;
+          fail("Timed out loading app files. Check your connection and try again.");
+        }
+      }, 20000);
+    })();
+  </script>
+
+  <div id="voice-audio-container" style="display:none;"></div>
+</body>
+</html>
