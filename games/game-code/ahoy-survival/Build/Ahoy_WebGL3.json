@@ -1,0 +1,16 @@
+{
+"companyName": "TuNaUzVies",
+"productName": "Ahoy!",
+"productVersion": "1",
+"dataUrl": "/games/game-code/ahoy-survival/Build/Ahoy_WebGL3.data.unityweb",
+"wasmCodeUrl": "/games/game-code/ahoy-survival/Build/Ahoy_WebGL3.wasm.code.unityweb",
+"wasmFrameworkUrl": "/games/game-code/ahoy-survival/Build/Ahoy_WebGL3.wasm.framework.unityweb",
+"graphicsAPI": ["WebGL 2.0","WebGL 1.0"],
+"webglContextAttributes": {"preserveDrawingBuffer": false},
+"splashScreenStyle": "Dark",
+"backgroundColor": "#231F20",
+"cacheControl": {"default": "must-revalidate"},
+"developmentBuild": false,
+"multithreading": false,
+"unityVersion": "2019.2.6f1"
+}
