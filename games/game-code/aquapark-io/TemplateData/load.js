@@ -58,8 +58,7 @@ function ToggleFullScreen() {
 			}	
 		}
 		
-		var gameInstance = UnityLoader.instantiate("gameContainer", "Build/webglgd.json", {
-			onProgress: UnityProgress,
+var gameInstance = UnityLoader.instantiate("gameContainer", "aquapark-io/Build/webglgd.json", {			onProgress: UnityProgress,
 			compatibilityCheck:CheckCompatibility,
 			Module: {
 				//TOTAL_MEMORY: 268435456,
