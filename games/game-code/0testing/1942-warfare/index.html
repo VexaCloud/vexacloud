@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en-us">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Warfare 1942</title>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #111; }
+    #unity-container { width: 100%; height: 100%; position: relative; }
+    #unity-canvas { width: 100%; height: 100%; background: #231F20; display: block; outline: none; }
+    #unity-loading-bar {
+      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      text-align: center; color: #eee; font-family: system-ui, sans-serif; z-index: 10;
+    }
+    #unity-progress-bar-empty {
+      width: 220px; height: 14px; margin: 14px auto 0;
+      background: #333; border-radius: 7px; overflow: hidden;
+    }
+    #unity-progress-bar-full {
+      width: 0%; height: 100%; background: #4CAF50; transition: width 0.15s;
+    }
+    #unity-warning {
+      position: absolute; left: 50%; top: 8%; transform: translateX(-50%);
+      background: rgba(0,0,0,0.85); padding: 10px 16px; display: none;
+      color: #fff; font-family: system-ui, sans-serif; border-radius: 6px; max-width: 90%; z-index: 15;
+    }
+  </style>
+</head>
+<body>
+  <div id="unity-container">
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+    <div id="unity-loading-bar">
+      <div>Loading Warfare 1942…</div>
+      <div id="unity-progress-bar-empty">
+        <div id="unity-progress-bar-full"></div>
+      </div>
+    </div>
+    <div id="unity-warning"></div>
+  </div>
+
+  <script src="crazygames-sdk-v3.js"></script>
+
+  <script>
+    (function () {
+      if (!window.CrazyGames) window.CrazyGames = {};
+      if (!window.CrazyGames.SDK) {
+        window.CrazyGames.SDK = {
+          init: () => Promise.resolve(),
+          ad: { requestAd: () => Promise.resolve(), hasAdblock: () => Promise.resolve(false) },
+          user: { getUser: () => Promise.resolve(null), getUserToken: () => Promise.resolve(null), showAuthPrompt: () => Promise.resolve() },
+          game: { happytime: () => {}, gameplayStart: () => {}, gameplayStop: () => {}, loadingStart: () => {}, loadingStop: () => {} },
+          data: { clear: () => Promise.resolve(), getItem: () => Promise.resolve(null), setItem: () => Promise.resolve() }
+        };
+      }
+      window.CrazySDK = window.CrazyGames.SDK;
+    })();
+
+    const canvas = document.querySelector("#unity-canvas");
+    const loadingBar = document.querySelector("#unity-loading-bar");
+    const progressBarFull = document.querySelector("#unity-progress-bar-full");
+    const warningBanner = document.querySelector("#unity-warning");
+
+    function unityShowBanner(msg, type) {
+      function update() {
+        warningBanner.style.display = warningBanner.children.length ? "block" : "none";
+      }
+      const div = document.createElement("div");
+      div.textContent = msg;
+      if (type === "error") div.style.cssText = "background:#c00;padding:8px;margin:4px 0;border-radius:4px;";
+      else if (type === "warning") div.style.cssText = "background:#ca0;color:#000;padding:8px;margin:4px 0;border-radius:4px;";
+      warningBanner.appendChild(div);
+      update();
+      if (type !== "error") setTimeout(() => { div.remove(); update(); }, 5000);
+    }
+
+    const buildUrl = "Build";
+    const config = {
+      dataUrl: buildUrl + "/6077c381d64d89d1caeddbf9cfb018ee.data",
+      frameworkUrl: buildUrl + "/a3ab6354371a91843e9de4dc465d3679.framework.js",
+      codeUrl: buildUrl + "/74fb3d4681d7c7ec1f05ea7fbbd3b497.wasm",
+      streamingAssetsUrl: "StreamingAssets",
+      companyName: "Fahrenheit",
+      productName: "Warfare 1942",
+      productVersion: "1.0",
+      showBanner: unityShowBanner,
+    };
+
+    loadingBar.style.display = "block";
+
+    const script = document.createElement("script");
+    script.src = buildUrl + "/7a2dbded24d57e056180125b1583e7c4.loader.js";
+    script.onload = () => {
+      createUnityInstance(canvas, config, (progress) => {
+        progressBarFull.style.width = (100 * progress) + "%";
+      }).then((instance) => {
+        loadingBar.style.display = "none";
+        window.unityInstance = instance;
+        console.log("[Unity] instance ready");
+      }).catch((msg) => {
+        console.error(msg);
+        alert(msg);
+      });
+    };
+    document.body.appendChild(script);
+  </script>
+</body>
+</html>
