@@ -1,0 +1,74 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="mobile-web-app-capable" content="yes">
+  <!-- v27.2 (Yandex 2.14): no Cyrillic here. Static HTML is one for all locales; main.ts sets
+       <title> and <html lang> from the pre-SDK locale, App.applyPlatformLocale from the SDK language. -->
+  <title>Train Simulator: Steel Express</title>
+  <style>
+    #loading-screen {
+      position: fixed; inset: 0;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      background: linear-gradient(180deg, #1a1f28 0%, #0a0d14 100%);
+      z-index: 10000;
+      transition: opacity 0.4s ease;
+    }
+    #loading-screen.hidden { opacity: 0; pointer-events: none; }
+    .loading-train {
+      width: 144px; height: 64px;
+      animation: bob 2s ease-in-out infinite;
+      filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.6));
+    }
+    /* v2.12 — SVG logo in the loading screen (replaces an emoji: no-emoji-ui rule) */
+    .loading-train svg { width: 100%; height: 100%; }
+    @keyframes bob {
+      0%, 100% { transform: translateY(0); }
+      50%      { transform: translateY(-12px); }
+    }
+    /* v12 — three pulsing dots under the train: a "live" preloader instead of a still
+       picture. No text: the static HTML is one for all locales. */
+    .loading-dots { display: flex; gap: 10px; margin-top: 26px; }
+    .loading-dots i {
+      width: 9px; height: 9px; border-radius: 50%;
+      background: #ffd878; opacity: 0.25;
+      animation: loaddot 1.2s ease-in-out infinite;
+    }
+    .loading-dots i:nth-child(2) { animation-delay: 0.2s; }
+    .loading-dots i:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes loaddot {
+      0%, 100% { opacity: 0.25; transform: scale(0.85); }
+      40%      { opacity: 1; transform: scale(1.15); }
+    }
+  </style>
+  <!-- v13 — defer is required: 567 KB of bridge in <head> without it block document parsing,
+       and budget Android does not paint even the preloader. Deferred scripts run in document
+       order before DOMContentLoaded, so the global `bridge` exists by the time main.ts
+       creates SDKManager. -->
+  <script defer="" src="./playgama-bridge.js"></script>
+  <!-- v27.6 — starts bridge.initialize() right after the bridge, before the game bundle runs;
+       SDKManager.init() reuses window.__bridgeInit (one initialize only). -->
+  <script defer="" src="./boot-sdk.js"></script>
+  <script defer="" src="./assets/index-BpacKg4b.js"></script>
+  <link rel="preload" as="style" href="./assets/index-CiocSDNo.css">
+  <link rel="stylesheet" href="./assets/index-CiocSDNo.css" media="print" onload="this.media='all';window.__cssReady=true">
+  <noscript><link rel="stylesheet" href="./assets/index-CiocSDNo.css"></noscript>
+</head>
+<body>
+  <div id="loading-screen">
+    <div class="loading-train">
+      <svg viewBox="0 0 64 28" fill="none" aria-hidden="true">
+        <path d="M2 22 L8 12 L18 8 L46 8 L56 14 L62 22 L62 24 L2 24 Z" fill="#ffd878" stroke="rgba(0,0,0,0.4)" stroke-width="1.2"></path>
+        <path d="M10 14 L18 11 L46 11 L52 15 L52 18 L10 18 Z" fill="rgba(0,0,0,0.45)"></path>
+        <rect x="20" y="12" width="20" height="5" fill="#ff8040" opacity="0.85"></rect>
+        <circle cx="14" cy="24" r="2.5" fill="#1a1a1a"></circle>
+        <circle cx="50" cy="24" r="2.5" fill="#1a1a1a"></circle>
+      </svg>
+    </div>
+    <div class="loading-dots"><i></i><i></i><i></i></div>
+  </div>
+  <canvas id="game-canvas"></canvas>
+  <div id="hud"></div>
+
+
+</body></html>

@@ -1,0 +1,177 @@
+{
+    "$schema": "https://bridge.playgama.com/v1.30.0/schema.json",
+    "disableLoadingLogo": true,
+    "sendAnalyticsEvents": false,
+    "advertisement": {
+        "minimumDelayBetweenInterstitial": 0
+    },
+    "leaderboards": [
+        {
+            "id": "mileage_km",
+            "isMain": true,
+            "yandex": "mileagekm"
+        }
+    ],
+    "payments": [
+        {
+            "id": "remove_ads",
+            "playgama": {
+                "amount": 149
+            },
+            "playdeck": {
+                "amount": 104,
+                "description": "Remove all interstitial ads forever"
+            }
+        },
+        {
+            "id": "loco_tgv_pos",
+            "playgama": {
+                "amount": 49
+            },
+            "playdeck": {
+                "amount": 34,
+                "description": "Unlock French TGV POS locomotive (world record 574 km/h)"
+            }
+        },
+        {
+            "id": "loco_maglev_600",
+            "playgama": {
+                "amount": 99
+            },
+            "playdeck": {
+                "amount": 69,
+                "description": "Unlock CRRC Maglev 600 locomotive (magnetic levitation)"
+            }
+        },
+        {
+            "id": "loco_l0_maglev",
+            "playgama": {
+                "amount": 149
+            },
+            "playdeck": {
+                "amount": 104,
+                "description": "Unlock L0 Series Maglev (absolute world record 603 km/h)"
+            }
+        },
+        {
+            "id": "loco_pixel_express",
+            "playgama": {
+                "amount": 99
+            },
+            "playdeck": {
+                "amount": 69,
+                "description": "Unlock the Pixel Express, a blocky 8-bit style locomotive. Yours forever."
+            }
+        },
+        {
+            "id": "loco_sorcerer",
+            "playgama": {
+                "amount": 149
+            },
+            "playdeck": {
+                "amount": 104,
+                "description": "Unlock the Sorcerer Express, a gothic arcane locomotive with a glowing crystal. Yours forever."
+            }
+        },
+        {
+            "id": "loco_vortex_hover",
+            "playgama": {
+                "amount": 199
+            },
+            "playdeck": {
+                "amount": 139,
+                "description": "Unlock the Vortex Hovertrain, a 1000 km/h air-cushion train for the Air corridor. Yours forever."
+            }
+        },
+        {
+            "id": "loco_bundle_v39",
+            "playgama": {
+                "amount": 349
+            },
+            "playdeck": {
+                "amount": 244,
+                "description": "Pixel Express, Sorcerer Express and Vortex Hovertrain together at a bundle price. Yours forever."
+            }
+        },
+        {
+            "id": "vip_pass",
+            "playgama": {
+                "amount": 299
+            },
+            "playdeck": {
+                "amount": 209,
+                "description": "No interstitial ads, double run income, a daily coin gift and the platinum livery."
+            }
+        },
+        {
+            "id": "starter_pack",
+            "playgama": {
+                "amount": 49
+            },
+            "playdeck": {
+                "amount": 34,
+                "description": "7,000 coins and the TGV POS high-speed locomotive. One-time purchase."
+            }
+        },
+        {
+            "id": "coins_s",
+            "playgama": {
+                "amount": 29
+            },
+            "playdeck": {
+                "amount": 20,
+                "description": "Coins to buy locomotives and paint. Routes still open by earning."
+            }
+        },
+        {
+            "id": "coins_m",
+            "playgama": {
+                "amount": 69
+            },
+            "playdeck": {
+                "amount": 48,
+                "description": "A medium coin pack for new locomotives and paint. Coins land at once."
+            }
+        },
+        {
+            "id": "coins_l",
+            "playgama": {
+                "amount": 149
+            },
+            "playdeck": {
+                "amount": 104,
+                "description": "A large coin pack for expensive locomotives and paint. Coins land at once."
+            }
+        },
+        {
+            "id": "coins_xl",
+            "playgama": {
+                "amount": 349
+            },
+            "playdeck": {
+                "amount": 244,
+                "description": "The lowest price per coin. For collectors of the whole locomotive fleet."
+            }
+        },
+        {
+            "id": "loco_bundle",
+            "playgama": {
+                "amount": 199
+            },
+            "playdeck": {
+                "amount": 139,
+                "description": "TGV POS, CRRC Maglev 600 and L0 Maglev together at a bundle price. Yours forever."
+            }
+        },
+        {
+            "id": "livery_gold",
+            "playgama": {
+                "amount": 49
+            },
+            "playdeck": {
+                "amount": 34,
+                "description": "Exclusive gold livery for your selected locomotive. Applies from the next ride, visible in external cameras."
+            }
+        }
+    ]
+}
