@@ -1,0 +1,356 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Paint To Hide</title>
+<link rel="stylesheet" href="./css/style.css">
+<link rel="stylesheet" href="./css/winter.css">
+<script>if (Date.now() >= Date.UTC(2026, 9, 1)) document.documentElement.classList.add('winter');</script>
+
+<script>addEventListener('keydown', function (e) { if (e.target && e.target.tagName === 'INPUT') return; if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'].indexOf(e.code) >= 0) e.preventDefault(); });</script>
+<script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./libs/three.module.min.js",
+    "three/addons/": "./libs/addons/"
+  }
+}
+</script>
+<link rel="modulepreload" href="./libs/three.module.min.js">
+<link rel="modulepreload" href="./libs/addons/controls/OrbitControls.js">
+<link rel="modulepreload" href="./libs/addons/utils/BufferGeometryUtils.js">
+<link rel="modulepreload" href="./js/character.js">
+<link rel="modulepreload" href="./js/level.js">
+<link rel="modulepreload" href="./js/abzeichen-winter.js">
+<link rel="modulepreload" href="./js/bots.js">
+<link rel="modulepreload" href="./js/mapkit.js">
+<link rel="modulepreload" href="./js/winter.js">
+<link rel="modulepreload" href="./js/bauhilfen.js">
+<link rel="modulepreload" href="./js/nordpol.js">
+<link rel="modulepreload" href="./js/schmuck.js">
+<link rel="modulepreload" href="./js/winterkarten.js">
+<link rel="modulepreload" href="./js/weihnachtsmarkt.js">
+<link rel="modulepreload" href="./js/theater.js">
+<link rel="modulepreload" href="./js/skihuette.js">
+<link rel="modulepreload" href="./js/maps.js">
+<link rel="modulepreload" href="./js/skins-winter.js">
+<link rel="modulepreload" href="./js/schneekanone.js">
+<link rel="modulepreload" href="./js/huete.js">
+<link rel="modulepreload" href="./js/net.js">
+<link rel="modulepreload" href="./js/main.js">
+<link rel="canonical" href="https://www.crazygames.com/game/paint-to-hide"></head>
+<body>
+<div id="app">
+  <canvas id="scene"></canvas>
+  <pre id="fps" class="hidden"></pre>
+
+  <div id="loading"><span>Loading…</span><button id="loadRetry" class="hidden">RETRY</button></div>
+
+  <div id="touchUI" class="hidden">
+    <div id="joyZone"><div id="joyBase" class="hidden"><div id="joyKnob"></div></div></div>
+    <button id="btnJump"><img src="./assets/jump_icon.png" alt=""></button>
+    <button id="btnShoot"><img src="./assets/shoot_icon.png" alt=""></button>
+  </div>
+
+  <div id="topBar" class="hidden">
+    <div class="tb-seg tb-blau"><img src="./assets/chameleon_icon.png" alt=""><span class="tb-zahl"><b id="hidersN">4</b><small>HIDERS</small></span></div>
+    <div class="tb-seg tb-zeit"><small id="phaseN"></small><b id="timeN">2:00</b><i class="tb-balken"><i id="timeFill"></i></i></div>
+    <div class="tb-seg tb-rot"><span class="tb-zahl"><b id="huntersN">1</b><small>HUNTERS</small></span><img src="./assets/glasses.png" alt=""></div>
+  </div>
+
+  <div id="lobbyAd" class="hidden"></div>
+
+  <button id="startNowBtn" class="hidden"><img class="sicon" src="./assets/play_icon.png" alt="">START ROUND</button>
+
+  <div id="lobbyBar" class="hidden">
+    <img id="lobThumb" class="hidden" alt="">
+    <div id="lobMid">
+      <small id="lobKopf">NEXT MAP</small>
+      <b id="lobMap">…</b>
+    </div>
+    <div id="lobStatus" class="hidden"></div>
+  </div>
+
+  <div id="seekerWait" class="hidden">
+    <b><img class="roleicon" src="./assets/seeker_icon.png" alt="">YOU ARE THE SEEKER</b>
+    <span>Hunt starts in <b id="seekerWaitN">75</b>s</span>
+  </div>
+
+  <div id="paintPanel" class="hidden">
+    <div id="paintHead"><img src="./assets/paint_icon.png" alt=""><b>PAINT</b><span id="paintHex"><i></i><span id="paintHexT"></span></span></div>
+    <div class="prow">
+      <div id="wheelWrap">
+        <canvas id="hueWheel" width="170" height="170"></canvas>
+        <div id="wheelMark"></div>
+      </div>
+      <div id="valSlider"><div id="valThumb"></div></div>
+      <div id="colorPreview"></div>
+    </div>
+    <div class="pbtns">
+      <button id="pickBtn" class="pbtn blue"><span><img class="picon" src="./assets/pick_icon.png" alt="">Pick</span><small>part color</small></button>
+      <button id="fillBtn" class="pbtn green"><span><img class="picon" src="./assets/fill_icon.png" alt="">Fill</span><small>character</small></button>
+      <button id="resetBtn" class="pbtn red"><span><img class="picon" src="./assets/trash_icon.png" alt="">Reset</span><small>character</small></button>
+    </div>
+    <div class="brow">
+      <span class="blabel"><img src="./assets/brush_icon.png" alt=""></span>
+      <input type="range" id="brushRange" min="2" max="40" value="16">
+      <span id="brushDotWrap"><span id="brushDot"></span></span>
+    </div>
+  </div>
+
+  <div id="emoteWheel" class="hidden"></div>
+
+  <div id="crosshair" class="hidden">+</div>
+
+  <div id="hotkeys" class="hidden">
+    <div class="hk red" id="hkQ"><span class="key">Q</span><span class="ico"><img src="./assets/freecam_icon.png" alt=""></span><label>Freecam</label></div>
+    <div class="hk purple" id="hkV"><span class="key">V</span><span class="ico"><img src="./assets/pose_icon.png" alt=""></span><label>Pose</label></div>
+    <div class="hk orange" id="hkE"><span class="key">E</span><span class="ico"><img src="./assets/paint_icon.png" alt=""></span><label>Paint</label></div>
+    <div class="hk blue" id="hkF"><span class="key">F</span><span class="ico"><img src="./assets/lock_icon.png" alt=""></span><label>Lock</label></div>
+    <div class="hk gray" id="hkO"><span class="key">O</span><span class="ico"><img src="./assets/settings_icon.png" alt=""></span><label>Menu</label></div>
+  </div>
+
+  <div id="toast" class="hidden"></div>
+
+  <div id="homeScreen" class="hidden">
+    <div id="questPanel">
+      <div id="questTitle" class="pass-t">DAILY QUESTS</div>
+      <div id="questList">
+        <div class="q-row" id="quest0"><span class="q-name pass-t"></span><div class="q-bar"><i class="q-fill"></i><b class="pass-t"></b></div><span class="q-icon"></span><span class="q-reward pass-t"></span></div>
+        <div class="q-row" id="quest1"><span class="q-name pass-t"></span><div class="q-bar"><i class="q-fill"></i><b class="pass-t"></b></div><span class="q-icon"></span><span class="q-reward pass-t"></span></div>
+        <div class="q-row gold" id="quest2"><span class="q-name pass-t"></span><div class="q-bar"><i class="q-fill"></i><b class="pass-t"></b></div><span class="q-icon"></span><span class="q-reward pass-t"></span></div>
+      </div>
+      <div id="questEnde">This season is over.<br>A new season starts soon!</div>
+      <div id="questReset"></div>
+    </div>
+    <div id="homeLeft">
+      <img id="homeLogo" src="./assets/painttohide.png" alt="Paint to Hide">
+      <script>if (document.documentElement.classList.contains('winter')) document.getElementById('homeLogo').src = './assets/painttohide-xmas.png';</script>
+    </div>
+    <div id="homeMenu">
+      <button class="menu-btn green" id="playBtn">
+        <span class="micon"><img src="./assets/play_icon.png" alt=""></span>
+        <span class="mlabel">PLAY<small>QUICK MATCH</small></span>
+      </button>
+      <div id="homeZweit">
+        <button class="menu-btn blue" id="privateBtn">
+          <span class="micon"><img src="./assets/private_icon.png" alt=""></span>
+          <span class="mlabel">PRIVATE</span>
+        </button>
+        <button class="menu-btn purple" id="invBtn">
+          <span class="micon"><img src="./assets/pose_icon.png" alt=""></span>
+          <span class="mlabel">INVENTORY</span>
+        </button>
+      </div>
+    </div>
+    <div id="homeStats">
+      <div id="statsCard">
+        <div id="statsMedaille"><div id="statsMedInnen"><small>LEVEL</small><b id="levelNum">1</b></div></div>
+        <div id="statsRechts">
+          <div id="cgProfile" class="hidden">
+            <img id="cgAvatar" class="hidden" alt="">
+            <span id="cgUsername"></span>
+          </div>
+          <div id="xpText"></div>
+          <div id="statsRow">
+            <div class="stat-chip c1"><img src="./assets/lens.png" alt=""><b id="stMatches">0</b><small>MATCHES</small></div>
+            <div class="stat-chip c2"><img src="./assets/trophy_icon.png" alt=""><b id="stSurvived">0</b><small>WINS</small></div>
+            <div class="stat-chip c3"><img src="./assets/glasses.png" alt=""><b id="stTags">0</b><small>FOUND</small></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="homeRight">
+      <button class="pass-widget kal-widget hidden" id="kalBtn"></button>
+      <button class="pass-widget" id="passBtn">
+        <span class="pw-icon"><img src="./assets/pass.png" alt=""></span>
+        <span class="pw-text">
+          <span class="pw-titel">SEASON PASS</span>
+          <span class="pw-stufe" id="passWidgetStufe"></span>
+          <span class="pw-bar"><i id="passWidgetFill"></i><b id="passWidgetText"></b></span>
+        </span>
+        <span class="pw-badge hidden" id="passWidgetBadge"></span>
+      </button>
+    </div>
+  </div>
+
+  <div id="overlay" class="hidden">
+    <div class="card hidden" id="settingsCard">
+      <div id="settingsTitle"><img src="./assets/settings_icon.png" alt=""><span>SETTINGS</span></div>
+      <button id="settingsX"><img src="./assets/cross_white_icon.png" alt="Close"></button>
+      <div id="settingsList">
+        <div class="sv-sek">GAME</div>
+        <div class="srow">
+          <span class="sv-lbl"><img class="sicon lbl-desk" src="./assets/mouse_icon.png" alt=""><img class="sicon lbl-touch" src="./assets/freecam_icon.png" alt=""><b>SENSITIVITY</b></span>
+          <input type="range" id="sensRange" min="2" max="24" value="10">
+          <span id="sensVal">1.0x</span>
+        </div>
+        <div class="srow">
+          <span class="sv-lbl"><img class="sicon" src="./assets/freecam_icon.png" alt=""><b>SEEKER VIEW</b></span>
+          <div id="seekerViewSeg">
+            <button class="segbtn aktiv" data-tp="0">FIRST</button>
+            <button class="segbtn" data-tp="1">THIRD</button>
+          </div>
+        </div>
+        <div class="sv-sek">FRIENDS</div>
+        <button class="srow hidden" id="inviteBtn"><span class="sv-lbl"><img class="sicon" src="./assets/invite_icon.png" alt=""><b>INVITE FRIENDS</b></span><span class="sv-mini">COPY LINK</span></button>
+      </div>
+      <div id="svKnoepfe">
+        <button class="sv-btn gruen" id="resumeBtn"><span class="sv-ico"><img id="resumeIco" src="./assets/play_icon.png" alt=""></span><span class="sv-txt" id="resumeTxt">RESUME</span></button>
+        <button class="sv-btn rot hidden" id="leaveBtn"><span class="sv-ico"><img src="./assets/leave_icon.png" alt=""></span><span class="sv-txt">LEAVE MATCH</span></button>
+      </div>
+    </div>
+
+    <div class="card hidden" id="invCard">
+      <div id="invTitle"><img src="./assets/chameleon_icon.png" alt=""><span>INVENTORY</span></div>
+      <button id="invX"><img src="./assets/cross_white_icon.png" alt="Close"></button>
+      <div id="invTabs">
+        <button class="inv-tab aktiv" data-tab="poses"><img src="./assets/pose_icon.png" alt="">POSES</button>
+        <button class="inv-tab" data-tab="weapons"><img src="./assets/shoot_icon.png" alt="">WEAPONS</button>
+        <button class="inv-tab" data-tab="chars"><img src="./assets/chameleon_icon.png" alt="">CHARACTERS</button>
+        <button class="inv-tab" data-tab="tags"><img src="./assets/tags.png" alt="">TAGS</button>
+      </div>
+      <div id="invBody">
+        <div id="tabChars" class="hidden">
+          <div class="inv-head">CHARACTERS<small id="invCharCount"></small><span class="inv-tipp">tap to try on</span></div>
+          <div id="invCharGrid"></div>
+          <div class="inv-head hidden" id="invHutKopf">HATS<small id="invHutCount"></small></div>
+          <div id="invHutGrid" class="hidden"></div>
+        </div>
+        <div id="tabTags" class="hidden">
+          <div class="inv-head">COLORS</div>
+          <div class="tag-reihe" id="tagFarben"></div>
+          <div class="inv-head">TITLES</div>
+          <div class="tag-reihe" id="tagTitel"></div>
+          <div class="inv-head">BADGES</div>
+          <div class="tag-reihe" id="tagAbzeichen"></div>
+        </div>
+        <div id="tabPoses">
+          <div class="inv-head">YOUR WHEEL<small id="invRadTipp">tap to remove</small></div>
+          <div id="invSlots"></div>
+          <div class="inv-head">COLLECTION<small id="invCount"></small><span class="inv-tipp">tap to try on</span></div>
+          <div id="invGrid"></div>
+        </div>
+        <div id="tabWeapons" class="hidden">
+          <div class="inv-head"><span id="invGunName">WATER GUNS</span><small id="invGunCount"></small><span class="inv-tipp">tap to try on</span></div>
+          <div id="invGunGrid"></div>
+        </div>
+      </div>
+    </div>
+    <div id="invProbe">
+      <div id="invProbeOben"></div>
+      <div id="invProbeName"></div>
+      <div id="invProbeInfo"></div>
+      <button id="invProbeBtn"></button>
+    </div>
+    <div id="invSchild"></div>
+
+    <div class="card hidden" id="passCard">
+      <div id="passHead">
+        <img src="./assets/pass.png" alt="">
+        <span id="passTitle" class="pass-t">SEASON PASS</span>
+        <span id="passTimer" class="pass-t"></span>
+        <button id="passX"><img src="./assets/cross_white_icon.png" alt="Close"></button>
+      </div>
+      <div id="passSeason">
+        <span id="passSeasonName" class="pass-t">SEASON ONE</span>
+        <div id="passBar"><div id="passFill"></div></div>
+        <span id="passPoints" class="pass-t">0 / 150</span>
+      </div>
+      <div id="passTiles"></div>
+      <div id="passNav">
+        <button id="passPrev"><span class="pk-pattern"></span><span class="pk-image"></span></button>
+        <div id="passLine"><div id="passLineFill"></div></div>
+        <button id="passNext"><span class="pk-pattern"></span><span class="pk-image"></span></button>
+      </div>
+      <div id="passPage">Page 1 / 5</div>
+    </div>
+
+    <div class="card hidden look-stapel" id="kalCard">
+      <div id="kalHead">
+        <span class="kal-icon" id="kalKopfIcon"><i></i></span>
+        <span id="kalTitle" class="pass-t">ADVENT CALENDAR</span>
+        <span id="kalTimer" class="pass-t"></span>
+        <button id="kalX"><img src="./assets/cross_white_icon.png" alt="Close"></button>
+      </div>
+      <div id="kalTueren"></div>
+      <div id="kalHinweis"></div>
+    </div>
+
+    <div class="card hidden" id="roleCard">
+      <div id="roleTitle"></div>
+      <div id="roleMap" class="hidden"><img id="roleThumb" class="hidden" alt=""><span><small>MAP</small><b id="roleMapName"></b></span></div>
+      <p id="roleText"></p>
+      <div id="roleBar"><i></i></div>
+    </div>
+
+    <div class="card hidden" id="resultCard">
+      <div id="resultTitle"><span id="resultTitleText"></span></div>
+      <div class="kk-sek">PLAYERS</div>
+      <div id="resultList"></div>
+      <div class="kk-sek">REWARDS</div>
+      <div id="resultScore">
+        <div id="resultEarn">
+          <span class="xphalf"><img src="./assets/star_icon.png" alt=""><b id="resXp">+0 XP</b></span>
+          <span class="xphalf" id="resSplatWrap"><i class="splat"></i><b id="resSplats">+0</b></span>
+        </div>
+        <div class="kk-level"><b id="resLevel">LEVEL 1</b><i class="kk-bar"><i id="resLevelFill"></i></i><small id="resLevelPct">0%</small></div>
+      </div>
+      <div id="resultBtns">
+        <button class="big" id="againBtn"><img class="sicon" src="./assets/play_icon.png" alt="">PLAY AGAIN</button>
+        <div class="kk-reihe">
+          <button class="big adbtn hidden" id="adXpBtn">
+            <img class="adxp" src="./assets/xp_coin.png" alt="">
+            <span class="adleft"><b>2X XP &amp; SPLATS</b><small>Watch Ad</small></span>
+          </button>
+          <button class="big seekbtn hidden" id="adSeekerBtn">
+            <img class="adeye" src="./assets/seeker_icon.png" alt="">
+            <span class="adleft"><b>PLAY AS SEEKER</b><small>Watch Ad</small></span>
+          </button>
+        </div>
+        <button id="homeBtn"><img class="sicon" src="./assets/home_icon.png" alt="">HOME</button>
+      </div>
+    </div>
+
+    <div class="card hidden" id="caughtCard">
+      <div id="caughtTitle"><span>CAUGHT!</span></div>
+      <div id="caughtSub">The round is still running</div>
+      <div id="caughtScore">
+        <div id="caughtEarn">
+          <span class="xphalf"><img src="./assets/star_icon.png" alt=""><b id="caughtXp">+0 XP</b></span>
+          <span class="xphalf" id="caughtSplatWrap"><i class="splat"></i><b id="caughtSplats">+0</b></span>
+        </div>
+        <div id="caughtSplatInfo"></div>
+      </div>
+      <div id="caughtBtns">
+        <button class="big" id="caughtAgainBtn"><img class="sicon" src="./assets/play_icon.png" alt="">PLAY AGAIN</button>
+        <div class="kk-reihe">
+          <button class="big adbtn hidden" id="adCaughtBtn">
+            <img class="adxp" src="./assets/xp_coin.png" alt="">
+            <span class="adleft"><b>2X XP &amp; SPLATS</b><small>Watch Ad</small></span>
+          </button>
+          <button class="big seekbtn hidden" id="adCaughtSeekerBtn">
+            <img class="adeye" src="./assets/seeker_icon.png" alt="">
+            <span class="adleft"><b>PLAY AS SEEKER</b><small>Watch Ad</small></span>
+          </button>
+        </div>
+        <div class="kk-reihe">
+          <button id="caughtX"><img class="sicon" src="./assets/freecam_icon.png" alt="">KEEP WATCHING</button>
+          <button id="caughtLeaveBtn"><img class="sicon" src="./assets/leave_icon.png" alt="">LEAVE</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+setTimeout(function () {
+  var l = document.getElementById('loading');
+  if (l && !l.classList.contains('hidden')) document.getElementById('loadRetry').classList.remove('hidden');
+}, 15000);
+document.getElementById('loadRetry').addEventListener('click', function () { location.reload(); });
+</script>
+<script type="module" src="./js/main.js"></script>
+
+
+</body></html>
