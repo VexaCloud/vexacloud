@@ -2,110 +2,63 @@
 <html lang="en-us">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <base href="./">
   <title>Warfare 1942</title>
+  <link rel="stylesheet" href="TemplateData/style.css">
   <style>
-    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #111; }
-    #unity-container { width: 100%; height: 100%; position: relative; }
-    #unity-canvas { width: 100%; height: 100%; background: #231F20; display: block; outline: none; }
-    #unity-loading-bar {
-      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-      text-align: center; color: #eee; font-family: system-ui, sans-serif; z-index: 10;
-    }
-    #unity-progress-bar-empty {
-      width: 220px; height: 14px; margin: 14px auto 0;
-      background: #333; border-radius: 7px; overflow: hidden;
-    }
-    #unity-progress-bar-full {
-      width: 0%; height: 100%; background: #4CAF50; transition: width 0.15s;
-    }
-    #unity-warning {
-      position: absolute; left: 50%; top: 8%; transform: translateX(-50%);
-      background: rgba(0,0,0,0.85); padding: 10px 16px; display: none;
-      color: #fff; font-family: system-ui, sans-serif; border-radius: 6px; max-width: 90%; z-index: 15;
-    }
+    html, body, #unity-container, #unity-canvas { width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; background: #000; }
   </style>
 </head>
 <body>
   <div id="unity-container">
     <canvas id="unity-canvas" tabindex="-1"></canvas>
     <div id="unity-loading-bar">
-      <div>Loading Warfare 1942…</div>
-      <div id="unity-progress-bar-empty">
-        <div id="unity-progress-bar-full"></div>
-      </div>
+      <div id="unity-progress-bar-empty"><div id="unity-progress-bar-full"></div></div>
     </div>
     <div id="unity-warning"></div>
   </div>
-
-  <script src="crazygames-sdk-v3.js"></script>
-
+  <script src="Build/loader.js"></script>
   <script>
-    (function () {
-      const canvas = document.querySelector("#unity-canvas");
-      const loadingBar = document.querySelector("#unity-loading-bar");
-      const progressBarFull = document.querySelector("#unity-progress-bar-full");
-      const warningBanner = document.querySelector("#unity-warning");
+    var canvas = document.querySelector("#unity-canvas");
+    var loadingBar = document.querySelector("#unity-loading-bar");
+    var progressBarFull = document.querySelector("#unity-progress-bar-full");
+    var warningBanner = document.querySelector("#unity-warning");
 
-      function unityShowBanner(msg, type) {
-        function update() {
-          warningBanner.style.display = warningBanner.children.length ? "block" : "none";
-        }
-        const div = document.createElement("div");
-        div.textContent = msg;
-        if (type === "error") div.style.cssText = "background:#c00;padding:8px;margin:4px 0;border-radius:4px;";
-        else if (type === "warning") div.style.cssText = "background:#ca0;color:#000;padding:8px;margin:4px 0;border-radius:4px;";
-        warningBanner.appendChild(div);
-        update();
-        if (type !== "error") setTimeout(() => { div.remove(); update(); }, 8000);
-      }
+    function unityShowBanner(msg, type) {
+      warningBanner.style.display = "block";
+      warningBanner.innerHTML = msg;
+      if (type === "error") warningBanner.style.background = "red";
+      else warningBanner.style.background = "yellow";
+    }
 
-      // Relative paths — works at site root or in a subfolder
-      const buildUrl = "Build";
-      const config = {
-        dataUrl: buildUrl + "/6077c381d64d89d1caeddbf9cfb018ee.data",
-        frameworkUrl: buildUrl + "/a3ab6354371a91843e9de4dc465d3679.framework.js",
-        codeUrl: buildUrl + "/74fb3d4681d7c7ec1f05ea7fbbd3b497.wasm",
-        streamingAssetsUrl: "StreamingAssets",
-        companyName: "Fahrenheit",
-        productName: "Warfare 1942",
-        productVersion: "1.0",
-        showBanner: unityShowBanner,
-      };
+    var buildUrl = "Build";
+    var config = {
+      dataUrl: buildUrl + "/build.data",
+      frameworkUrl: buildUrl + "/build.framework.js",
+      codeUrl: buildUrl + "/build.wasm",
+      streamingAssetsUrl: "StreamingAssets",
+      companyName: "PRIME",
+      productName: "Warfare 1942",
+      productVersion: "1.0",
+      showBanner: unityShowBanner,
+    };
 
-      loadingBar.style.display = "block";
+    if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
+      var meta = document.createElement("meta");
+      meta.name = "viewport";
+      meta.content = "width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes";
+      document.getElementsByTagName("head")[0].appendChild(meta);
+    }
 
-      // Notify stub SDK
-      try { window.CrazyGames && window.CrazyGames.SDK && window.CrazyGames.SDK.game.loadingStart(); } catch (e) {}
-
-      const script = document.createElement("script");
-      script.src = buildUrl + "/7a2dbded24d57e056180125b1583e7c4.loader.js";
-      script.onerror = () => {
-        unityShowBanner("Failed to load Unity loader.js — check Build/ path", "error");
-      };
-      script.onload = () => {
-        if (typeof createUnityInstance !== "function") {
-          unityShowBanner("createUnityInstance missing after loader load", "error");
-          return;
-        }
-        createUnityInstance(canvas, config, (progress) => {
-          progressBarFull.style.width = (100 * progress) + "%";
-        }).then((instance) => {
-          loadingBar.style.display = "none";
-          window.unityInstance = instance;
-          window.unityGameInstance = instance;
-          try { window.CrazyGames.SDK.game.loadingStop(); } catch (e) {}
-          console.log("[Unity] instance ready");
-          // Focus canvas so input works
-          try { canvas.focus(); } catch (e) {}
-        }).catch((msg) => {
-          console.error(msg);
-          unityShowBanner(String(msg), "error");
-        });
-      };
-      document.body.appendChild(script);
-    })();
+    loadingBar.style.display = "block";
+    createUnityInstance(canvas, config, function(progress) {
+      progressBarFull.style.width = (100 * progress) + "%";
+    }).then(function(unityInstance) {
+      loadingBar.style.display = "none";
+    }).catch(function(message) {
+      alert(message);
+    });
   </script>
 </body>
 </html>
