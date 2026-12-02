@@ -1,7 +1,7 @@
 {
   "name": "gimkit",
-  "mountPath": "/apps/gimkit",
-  "dir": "apps/gimkit",
+  "mountPath": "/assets/apps/gimkit",
+  "dir": "assets/apps/gimkit",
   "command": "npx",
   "args": ["wrangler", "dev", "--port", "{PORT}"],
   "port": 8787,
