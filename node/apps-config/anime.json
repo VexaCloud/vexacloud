@@ -1,7 +1,7 @@
 {
   "name": "anime",
-  "mountPath": "/apps/anime",
-  "dir": "apps/anime",
+  "mountPath": "/assets/apps/anime",
+  "dir": "assets/apps/anime",
   "entry": "server.js",
   "port": 4002,
   "env": {
