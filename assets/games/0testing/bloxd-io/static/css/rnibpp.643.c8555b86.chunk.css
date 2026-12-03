@@ -1,0 +1,1 @@
+.CodeInsertFlash{animation:CodeInsertFlash 1.5s ease-out forwards}.CodeEditorLight .CodeInsertFlash{animation-name:CodeInsertFlashLight}@keyframes CodeInsertFlash{0%{background-color:rgba(137,180,250,.5)}to{background-color:rgba(137,180,250,0)}}@keyframes CodeInsertFlashLight{0%{background-color:rgba(30,102,245,.35)}to{background-color:rgba(30,102,245,0)}}

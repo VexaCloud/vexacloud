@@ -1,0 +1,1 @@
+export const id=706;export const ids=[706];export const modules={66866:(UU,oU,yU)=>{yU.d(oU,{allocateF64Mat4:()=>RU});var qU=yU(56184);function RU(){return new qU.g(16)}RU["@@MAT4_STORAGE_F64@@"]=!0}};Object.freeze(modules);for(const UU in modules)Object.freeze(modules[UU]);

@@ -1,0 +1,1 @@
+export const id=23;export const ids=[23];export const modules={42596:(UU,oU,yU)=>{yU.r(oU),yU.d(oU,{default:()=>qU});const qU=()=>({plugins:{cosmeticCompanions:null}})}};Object.freeze(modules);for(const UU in modules)Object.freeze(modules[UU]);

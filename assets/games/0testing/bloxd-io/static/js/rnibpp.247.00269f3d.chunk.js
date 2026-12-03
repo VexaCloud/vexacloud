@@ -1,0 +1,1 @@
+export const id=247;export const ids=[247];export const modules={36526:(UU,oU,yU)=>{yU.d(oU,{d:()=>qU});const qU=10}};Object.freeze(modules);for(const UU in modules)Object.freeze(modules[UU]);

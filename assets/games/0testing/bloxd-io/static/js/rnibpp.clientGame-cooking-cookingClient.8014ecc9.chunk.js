@@ -1,0 +1,1 @@
+export const id=18;export const ids=[18];export const modules={42520:(UU,oU,yU)=>{yU.r(oU),yU.d(oU,{default:()=>RU});const qU=[[25,8,56],[25,8,54]],RU=function(UU,oU,yU){let RU;return{onCreate:UU=>{RU=UU},onPlayerAltAction:(UU,oU,yU,DU,VU,kU)=>{qU.some((UU=>UU[0]===oU&&UU[2]===DU))&&RU.openShop(UU,!1)}}}}};Object.freeze(modules);for(const UU in modules)Object.freeze(modules[UU]);

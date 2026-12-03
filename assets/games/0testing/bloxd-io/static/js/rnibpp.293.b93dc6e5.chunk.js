@@ -1,0 +1,1 @@
+export const id=293;export const ids=[293];export const modules={40080:(UU,oU,yU)=>{yU.d(oU,{Color3:()=>qU.d,c:()=>qU.e});var qU=yU(40088);(0,qU.g)()}};Object.freeze(modules);for(const UU in modules)Object.freeze(modules[UU]);

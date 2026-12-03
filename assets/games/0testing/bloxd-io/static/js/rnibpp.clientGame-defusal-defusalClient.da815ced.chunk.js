@@ -1,0 +1,1 @@
+export const id=19;export const ids=[19];export const modules={42528:(UU,oU,yU)=>{yU.r(oU),yU.d(oU,{default:()=>qU});const qU=function(UU,oU,yU){let qU;return{onCreate:UU=>{qU=UU},onPlayerAltAction:(UU,oU,yU,RU,DU,VU)=>{VU&&"Mesh"===qU.getEntityType(VU)&&qU.openShop(UU,!0)}}}}};Object.freeze(modules);for(const UU in modules)Object.freeze(modules[UU]);

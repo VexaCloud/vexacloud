@@ -1,0 +1,1 @@
+export const id=702;export const ids=[702];export const modules={66772:(UU,oU,yU)=>{var qU;yU.r(oU),yU.d(oU,{ShaderLanguage:()=>qU}),function(UU){UU[UU.GLSL=0]="GLSL",UU[UU.WGSL=1]="WGSL"}(qU||(qU={}))}};Object.freeze(modules);for(const UU in modules)Object.freeze(modules[UU]);

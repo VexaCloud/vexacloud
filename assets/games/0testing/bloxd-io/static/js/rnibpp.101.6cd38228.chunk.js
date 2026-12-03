@@ -1,0 +1,1 @@
+export const id=101;export const ids=[101];export const modules={6218:(UU,oU,yU)=>{yU.r(oU),yU.d(oU,{reportCarriedGlLossWait:()=>RU});var qU=yU(5754);function RU(UU){try{(0,qU.e)(UU.message,UU.code,void 0,{},{})}catch(oU){console.warn("Couldn't report the last page's WebGL context wait",oU)}}}};Object.freeze(modules);for(const UU in modules)Object.freeze(modules[UU]);
